@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+# Day crates (2026/day01, ...) are picked up by the glob, so the tool never edits this file.
+members = ["tool", "utils", "20*/*"]
+
+[workspace.package]
+edition = "2021"

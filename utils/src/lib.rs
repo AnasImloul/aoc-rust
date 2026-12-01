@@ -1,0 +1,20 @@
+//! Shared helpers for Advent of Code solutions.
+//!
+//! `use utils::*;` gives you the `read_*` functions, `parse::*` (the same parsers
+//! working on `&str`), `Grid`, `Point` and `run`.
+
+pub mod grid;
+pub mod input;
+pub mod parse;
+
+pub use grid::{Grid, Point, DIRS4, DIRS8};
+pub use input::*;
+
+/// Runs `f`, prints its answer to stdout and the elapsed time to stderr.
+pub fn run<T: std::fmt::Display>(f: impl FnOnce() -> T) {
+    let start = std::time::Instant::now();
+    let answer = f();
+    let elapsed = start.elapsed();
+    println!("{answer}");
+    eprintln!("[{elapsed:.2?}]");
+}
