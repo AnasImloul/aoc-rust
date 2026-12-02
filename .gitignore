@@ -3,5 +3,5 @@ target/
 **/input.txt
 **/puzzle.md
 **/page.html
-corpus/*.html
+corpus/
 .idea/
