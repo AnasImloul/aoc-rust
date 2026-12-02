@@ -6,10 +6,25 @@
 //! instead of `input.txt`.
 
 use crate::parse;
-use std::{env, fmt::Debug, fs, path::PathBuf, str::FromStr};
+use std::{
+    env,
+    fmt::Debug,
+    fs,
+    path::PathBuf,
+    str::FromStr,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+static EXAMPLE_MODE: AtomicBool = AtomicBool::new(false);
+
+/// Makes `use_example()` true for the rest of the process (the example tests call this).
+pub fn force_example() {
+    EXAMPLE_MODE.store(true, Ordering::Relaxed);
+}
 
 pub fn use_example() -> bool {
-    env::var("AOC_EXAMPLE").map_or(false, |v| !v.is_empty() && v != "0")
+    EXAMPLE_MODE.load(Ordering::Relaxed)
+        || env::var("AOC_EXAMPLE").map_or(false, |v| !v.is_empty() && v != "0")
         || env::args().skip(1).any(|a| a == "--example" || a == "-e")
 }
 

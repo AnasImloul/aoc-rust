@@ -14,7 +14,7 @@
 //! `--example`. `cargo test` checks every part against `example*.txt` using the
 //! expected values in the matching `example*.answers` (lines like `part1: 16`).
 
-use crate::{data_dir, use_example};
+use crate::{data_dir, force_example, use_example};
 use std::{collections::BTreeMap, fmt::Display, fs, path::Path, time::Instant};
 
 #[macro_export]
@@ -113,18 +113,52 @@ impl Case {
     }
 }
 
-/// Parses lines like `part1: 16` (blank lines and anything else are ignored).
+/// `part2:` at the start of a line, with an optional first line of the answer after it.
+fn answer_header(line: &str) -> Option<(u8, &str)> {
+    let (key, rest) = line.split_once(':')?;
+    Some((key.strip_prefix("part")?.parse().ok()?, rest))
+}
+
+/// Parses `part1: 16` lines. An answer continues over the following lines until the
+/// next `partN:` header, so multi-line answers (letter grids) can be written as is.
 fn parse_answers(text: &str) -> BTreeMap<u8, String> {
+    let mut answers: BTreeMap<u8, Vec<&str>> = BTreeMap::new();
+    let mut current = None;
+    for line in text.lines() {
+        if let Some((part, rest)) = answer_header(line) {
+            current = Some(part);
+            let lines = answers.entry(part).or_default();
+            if !rest.trim().is_empty() {
+                lines.push(rest.trim());
+            }
+        } else if let Some(part) = current {
+            answers.entry(part).or_default().push(line);
+        }
+    }
+    answers
+        .into_iter()
+        .map(|(part, lines)| (part, lines.join("\n").trim_end().to_string()))
+        .collect()
+}
+
+/// Rows of `input<TAB>part<TAB>answer`, one single-line case each.
+fn parse_tsv(text: &str) -> Vec<Case> {
     text.lines()
-        .filter_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            let part = key.trim().strip_prefix("part")?.parse().ok()?;
-            Some((part, value.trim().to_string()))
+        .enumerate()
+        .filter_map(|(i, line)| {
+            let mut cols = line.split('\t');
+            let (input, part, answer) = (cols.next()?, cols.next()?, cols.next()?);
+            Some(Case {
+                name: format!("cases.tsv:{}", i + 1),
+                input: input.to_string(),
+                answers: BTreeMap::from([(part.trim().parse().ok()?, answer.trim().to_string())]),
+            })
         })
         .collect()
 }
 
-/// Every `example.txt`, `example2.txt`, ... in `dir` with its `.answers` file, in that order.
+/// Every `example.txt`, `example2.txt`, ... in `dir` with its `.answers` file, in that order,
+/// then the rows of `cases.tsv`.
 pub fn example_cases(dir: &Path) -> Vec<Case> {
     let mut found: Vec<(u32, String)> = fs::read_dir(dir)
         .into_iter()
@@ -141,6 +175,7 @@ pub fn example_cases(dir: &Path) -> Vec<Case> {
         })
         .collect();
     found.sort();
+    let tsv = fs::read_to_string(dir.join("cases.tsv")).unwrap_or_default();
     found
         .into_iter()
         .map(|(_, stem)| Case {
@@ -152,6 +187,7 @@ pub fn example_cases(dir: &Path) -> Vec<Case> {
                 .unwrap_or_default(),
             name: stem,
         })
+        .chain(parse_tsv(&tsv))
         .collect()
 }
 
@@ -168,11 +204,12 @@ pub fn example_input(part: u8) -> String {
 
 /// Test body: every example with an answer for `part` must produce it.
 pub fn check_examples<T: Display>(dir: &str, part: u8, solve: impl Fn(&str) -> T) {
+    force_example();
     let mut checked = 0;
     for case in example_cases(Path::new(dir)) {
         if let Some(expected) = case.answer(part) {
             assert_eq!(
-                solve(&case.input).to_string(),
+                solve(&case.input).to_string().trim_end(),
                 expected,
                 "{} part {part}",
                 case.name
@@ -210,5 +247,20 @@ mod tests {
         assert_eq!(cases[0].answer(2), Some("7"));
         assert_eq!(cases[1].name, "example2");
         assert_eq!(cases[1].answer(1), None);
+    }
+
+    #[test]
+    fn multi_line_answers_and_tsv_rows() {
+        let answers = parse_answers("part1: 13\npart2:\n##.\n .#\n\n");
+        assert_eq!(answers[&1], "13");
+        assert_eq!(answers[&2], "##.\n .#");
+
+        let rows = parse_tsv("roygbv\t1\t11\nvbgyor\t2\t30\nbroken\n");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[1].input.as_str(), rows[1].answer(2)),
+            ("vbgyor", Some("30"))
+        );
+        assert_eq!(rows[0].answer(2), None);
     }
 }
