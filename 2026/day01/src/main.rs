@@ -1,9 +1,24 @@
 use std::collections::{BinaryHeap, HashMap};
+use utils::*;
+
+day!(parse, part1, part2);
 
 #[derive(Clone, Copy)]
-pub enum Frequency {
+enum Frequency {
     Most,
     Least,
+}
+
+fn parse(input: &str) -> Vec<i64> {
+    parse::parsed(input)
+}
+
+fn part1(nums: &[i64]) -> i64 {
+    product_by_frequency(nums, 3, Frequency::Most)
+}
+
+fn part2(nums: &[i64]) -> i64 {
+    product_by_frequency(nums, 3, Frequency::Least)
 }
 
 fn build_counter(nums: &[i64]) -> HashMap<i64, u32> {
@@ -30,7 +45,7 @@ fn pick_by_frequency(counter: &HashMap<i64, u32>, k: usize, which: Frequency) ->
     heap.into_iter().map(|(_, n)| n).collect()
 }
 
-pub fn product_by_frequency(nums: &[i64], k: usize, which: Frequency) -> i64 {
+fn product_by_frequency(nums: &[i64], k: usize, which: Frequency) -> i64 {
     pick_by_frequency(&build_counter(nums), k, which)
         .into_iter()
         .product()
