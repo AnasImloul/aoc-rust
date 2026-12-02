@@ -307,10 +307,11 @@ fn fetch(root: &Path, d: &Day, input: bool, puzzle: bool, force: bool) -> Result
 /// Writes the example when the parser is confident; otherwise lists what it
 /// found (or, with `pick`, asks which one to use) and leaves the files alone.
 fn offer_example(root: &Path, d: &Day, part: u8, page: &str, pick: bool) -> Result<()> {
-    if let Some(ex) = html::example(page, part as usize) {
-        if ex.confident {
-            return scaffold::apply_example(root, d, part, &ex);
-        }
+    let mut cases = html::examples(page, part as usize);
+    if !cases.is_empty() {
+        let rest = cases.split_off(1);
+        scaffold::apply_example(root, d, part, &cases[0])?;
+        return scaffold::add_extra_cases(root, d, part, &rest);
     }
     let candidates = html::candidates(page, part as usize);
     if candidates.is_empty() {
@@ -319,13 +320,17 @@ fn offer_example(root: &Path, d: &Day, part: u8, page: &str, pick: bool) -> Resu
     }
     eprintln!("  note: no confident example for part {part}; candidates:");
     for (i, c) in candidates.iter().enumerate() {
-        let first = c.lines().next().unwrap_or("");
-        let more = if c.trim().lines().count() > 1 {
+        let first = c.input.lines().next().unwrap_or("");
+        let more = if c.input.trim().lines().count() > 1 {
             " ..."
         } else {
             ""
         };
-        eprintln!("    {}) {:.60}{more}", i + 1, first);
+        let answer = c
+            .answer
+            .as_deref()
+            .map_or(String::new(), |a| format!("  ->  {a}"));
+        eprintln!("    {}) {:.60}{more}{answer}", i + 1, first);
     }
     if !pick {
         eprintln!("  (run again with --pick to choose one)");
@@ -338,11 +343,13 @@ fn offer_example(root: &Path, d: &Day, part: u8, page: &str, pick: bool) -> Resu
     else {
         return Ok(());
     };
-    let mut input = choice.clone();
+    let mut input = choice.input.clone();
     if !input.ends_with('\n') {
         input.push('\n');
     }
-    let answer = Some(prompt("  expected answer (enter to skip): ")?).filter(|a| !a.is_empty());
+    let guess = choice.answer.clone().unwrap_or_default();
+    let typed = prompt(&format!("  expected answer [{guess}] (enter to accept): "))?;
+    let answer = Some(if typed.is_empty() { guess } else { typed }).filter(|a| !a.is_empty());
     scaffold::apply_example(
         root,
         d,

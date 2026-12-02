@@ -126,8 +126,76 @@ pub fn apply_example(root: &Path, d: &Day, part: u8, ex: &Example) -> Result<()>
     Ok(())
 }
 
+/// Adds the remaining example cases to the part's tests as one extra test.
+/// Does nothing if the part file has no tests module or already has the test.
+pub fn add_extra_cases(root: &Path, d: &Day, part: u8, cases: &[Example]) -> Result<()> {
+    let part_path = d
+        .dir(root)
+        .join("src")
+        .join("bin")
+        .join(format!("part{part}.rs"));
+    let Ok(src) = fs::read_to_string(&part_path) else {
+        return Ok(());
+    };
+    match insert_extra_cases(&src, cases) {
+        Some(out) => {
+            fs::write(&part_path, out)?;
+            println!(
+                "  part{part}.rs: added {} more example case(s) (guessed from the text, please verify)",
+                cases.len()
+            );
+        }
+        None => println!(
+            "  part{part}.rs: extra example cases not added (already present or no tests module)"
+        ),
+    }
+    Ok(())
+}
+
+fn insert_extra_cases(src: &str, cases: &[Example]) -> Option<String> {
+    if cases.is_empty() || src.contains("fn extra_examples") || !src.contains("mod tests") {
+        return None;
+    }
+    let end = src.rfind('}')?;
+    let rows: String = cases
+        .iter()
+        .map(|c| {
+            format!(
+                "            ({:?}, {:?}),\n",
+                c.input.trim_end_matches('\n'),
+                c.answer.as_deref().unwrap_or("TODO")
+            )
+        })
+        .collect();
+    Some(format!(
+        "{}\n    #[test]\n    fn extra_examples() {{\n        for (input, expected) in [\n{rows}        ] {{\n            assert_eq!(solve(input).to_string(), expected, \"{{input}}\");\n        }}\n    }}\n}}\n",
+        src[..end].trim_end_matches(' ')
+    ))
+}
+
 fn is_blank(path: &Path) -> bool {
     fs::read_to_string(path)
         .map(|s| s.trim().is_empty())
         .unwrap_or(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inserts_extra_test_once() {
+        let src =
+            "fn solve() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn example() {}\n}\n";
+        let case = Example {
+            input: "abc\n".into(),
+            answer: Some("3".into()),
+            confident: true,
+        };
+        let out = insert_extra_cases(src, &[case]).unwrap();
+        assert!(out.contains("(\"abc\", \"3\"),"));
+        assert!(out.trim_end().ends_with("}\n}"));
+        assert!(insert_extra_cases(&out, &[]).is_none());
+        assert!(out.matches("fn extra_examples").count() == 1);
+    }
 }

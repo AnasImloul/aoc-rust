@@ -64,13 +64,35 @@ pub fn example(page: &str, part: usize) -> Option<Example> {
     })
 }
 
+/// Teaching diagrams, not puzzle input: a line that is a pattern cut off with a
+/// trailing `...` (and has no other dots, unlike a grid row), or a `^` pointer
+/// followed by a text label.
 fn looks_like_illustration(input: &str) -> bool {
-    input.contains("...") || input.lines().any(|l| l.trim_start().starts_with('^'))
+    input.lines().any(|line| {
+        let ellipsis = line
+            .strip_suffix("...")
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains('.'));
+        let pointer = line
+            .trim_start()
+            .strip_prefix("^ ")
+            .is_some_and(|rest| rest.starts_with(char::is_alphabetic));
+        ellipsis || pointer
+    })
 }
 
-/// Everything a human might pick as the example input of a part: its code
-/// blocks, then short inline code snippets.
-pub fn candidates(page: &str, part: usize) -> Vec<String> {
+/// Every example worth storing as a test case, in reading order. A confident
+/// block example wins on its own. Otherwise the inline examples whose result
+/// is the only number in the same list item or paragraph (`` `abc` gives `3` ``) are used.
+pub fn examples(page: &str, part: usize) -> Vec<Example> {
+    if let Some(ex) = example(page, part) {
+        if ex.confident {
+            return vec![ex];
+        }
+    }
+    inline_cases(page, part)
+}
+
+fn inline_cases(page: &str, part: usize) -> Vec<Example> {
     let doc = Html::parse_document(page);
     let Some(art) = part
         .checked_sub(1)
@@ -78,20 +100,111 @@ pub fn candidates(page: &str, part: usize) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let mut out: Vec<String> = art
-        .select(&selector("pre > code"))
-        .map(|c| c.text().collect())
-        .collect();
-    for c in art.select(&selector("code")) {
-        let in_pre = c
+    let mut out: Vec<Example> = Vec::new();
+    for code in art.select(&selector("code")) {
+        let in_pre = code
             .parent()
             .and_then(ElementRef::wrap)
             .is_some_and(|p| p.value().name() == "pre");
-        let text = c.text().collect::<String>().trim().to_string();
-        let fresh = !out.iter().any(|o| o.trim() == text);
-        if !in_pre && text.chars().count() >= 3 && !text.contains(char::is_whitespace) && fresh {
-            out.push(text);
+        let text = code.text().collect::<String>().trim().to_string();
+        let wanted = text.chars().count() >= 3 && !text.contains(char::is_whitespace);
+        if in_pre || !wanted || is_numeric(&text) || out.iter().any(|e| e.input.trim() == text) {
+            continue;
         }
+        let Some(container) = code
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .find(|e| matches!(e.value().name(), "li" | "p"))
+        else {
+            continue;
+        };
+        let numbers: Vec<(bool, String)> = container
+            .select(&selector("code"))
+            .scan(false, |seen, k| {
+                if k.id() == code.id() {
+                    *seen = true;
+                }
+                Some((*seen, k.text().collect::<String>().trim().to_string()))
+            })
+            .filter(|(_, t)| is_numeric(t))
+            .collect();
+        let answer = match numbers.as_slice() {
+            [(true, n)] => Some(n.clone()),
+            _ => None,
+        };
+        if let Some(answer) = answer {
+            out.push(Example {
+                input: format!("{text}\n"),
+                answer: Some(answer),
+                confident: true,
+            });
+        }
+    }
+    out
+}
+
+pub struct Candidate {
+    pub input: String,
+    /// Guess: the first numeric inline code after the candidate.
+    pub answer: Option<String>,
+}
+
+fn is_numeric(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Everything a human might pick as the example input of a part, in reading
+/// order: its code blocks and short inline snippets (numbers are treated as
+/// answers, not inputs), each with its likely expected answer.
+pub fn candidates(page: &str, part: usize) -> Vec<Candidate> {
+    let doc = Html::parse_document(page);
+    let Some(art) = part
+        .checked_sub(1)
+        .and_then(|i| parts(&doc).get(i).copied())
+    else {
+        return Vec::new();
+    };
+    let codes: Vec<(String, bool)> = art
+        .select(&selector("code"))
+        .map(|c| {
+            let in_pre = c
+                .parent()
+                .and_then(ElementRef::wrap)
+                .is_some_and(|p| p.value().name() == "pre");
+            let text = c.text().collect::<String>();
+            (
+                if in_pre {
+                    text
+                } else {
+                    text.trim().to_string()
+                },
+                in_pre,
+            )
+        })
+        .collect();
+
+    let mut out: Vec<Candidate> = Vec::new();
+    for (i, (text, is_block)) in codes.iter().enumerate() {
+        let wanted = if *is_block {
+            true
+        } else {
+            text.chars().count() >= 3 && !text.contains(char::is_whitespace) && !is_numeric(text)
+        };
+        if !wanted || out.iter().any(|c| c.input.trim() == text.trim()) {
+            continue;
+        }
+        if *is_block && looks_like_illustration(text) {
+            continue;
+        }
+        let answer = codes[i + 1..]
+            .iter()
+            .find(|(t, block)| !block && is_numeric(t))
+            .map(|(t, _)| t.clone());
+        out.push(Candidate {
+            input: text.clone(),
+            answer,
+        });
     }
     out.truncate(12);
     out
@@ -209,7 +322,31 @@ mod tests {
             <p>gives <code>7</code></p></article>";
         let ex = example(html, 1).unwrap();
         assert!(!ex.confident);
-        assert_eq!(candidates(html, 1), vec!["abc...\n".to_string()]);
+        assert!(candidates(html, 1).is_empty());
+    }
+
+    #[test]
+    fn grid_rows_are_not_illustrations() {
+        assert!(!looks_like_illustration("..#...\n.^....\n#....."));
+        assert!(looks_like_illustration("abcabc...\n"));
+        assert!(looks_like_illustration("abc\n  ^ robot here\n"));
+    }
+
+    #[test]
+    fn candidates_carry_their_answer() {
+        let html = "<article class=\"day-desc\"><ul>\
+            <li>Program <code>roygbv</code> travels <code>11</code>.</li>\
+            <li>Program <code>vbgyor</code> travels <code>30</code>.</li></ul></article>";
+        let c = candidates(html, 1);
+        assert_eq!(c.len(), 2);
+        assert_eq!(
+            (c[0].input.as_str(), c[0].answer.as_deref()),
+            ("roygbv", Some("11"))
+        );
+        assert_eq!(
+            (c[1].input.as_str(), c[1].answer.as_deref()),
+            ("vbgyor", Some("30"))
+        );
     }
 
     #[test]
@@ -229,7 +366,7 @@ mod tests {
             let Ok(page) = std::fs::read_to_string(dir.join(format!("{year}-{day}.html"))) else {
                 continue;
             };
-            let got = example(&page, part.parse().unwrap());
+            let got = examples(&page, part.parse().unwrap()).into_iter().next();
             let pass = got.as_ref().is_some_and(|e| {
                 e.confident
                     && e.input.lines().next() == Some(first_line)
@@ -244,5 +381,26 @@ mod tests {
         }
         println!("corpus: {ok} ok, {gap_pass} known gaps now pass, {gaps} known gaps still fail");
         assert!(failures.is_empty(), "corpus regressions: {failures:?}");
+    }
+
+    #[test]
+    fn inline_cases_need_their_result_in_the_same_item() {
+        let html = "<article class=\"day-desc\"><p>Try <code>obbvb</code>:</p>\
+            <ul><li>Program <code>roygbv</code> travels <code>11</code>.</li>\
+            <li>Program <code>vbgyor</code> travels <code>30</code>.</li></ul>\
+            <p>Total <code>16</code>.</p></article>";
+        let cases = examples(html, 1);
+        let got: Vec<_> = cases
+            .iter()
+            .map(|c| (c.input.trim(), c.answer.as_deref().unwrap()))
+            .collect();
+        assert_eq!(got, vec![("roygbv", "11"), ("vbgyor", "30")]);
+    }
+
+    #[test]
+    fn ambiguous_inline_numbers_are_skipped() {
+        let html = "<article class=\"day-desc\"><p><code>FBFBBF</code> is row <code>44</code>, \
+            column <code>5</code>, seat <code>357</code>.</p></article>";
+        assert!(examples(html, 1).is_empty());
     }
 }
