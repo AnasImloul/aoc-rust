@@ -1,6 +1,6 @@
 //! Locating and reading the puzzle input.
 //!
-//! The day directory comes from `AOC_DAY_DIR` (set by `aoc run`), else from
+//! Files live in the day's `data/` folder; the day directory comes from `AOC_DAY_DIR` (set by `aoc run`), else from
 //! `CARGO_MANIFEST_DIR` (set by `cargo run`), else the current directory.
 //! Pass `--example` / `-e` (or set `AOC_EXAMPLE=1`) to read `example.txt`
 //! instead of `input.txt`.
@@ -20,8 +20,16 @@ pub fn day_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+pub fn data_dir() -> PathBuf {
+    day_dir().join("data")
+}
+
 pub fn input_path() -> PathBuf {
-    day_dir().join(if use_example() { "example.txt" } else { "input.txt" })
+    data_dir().join(if use_example() {
+        "example.txt"
+    } else {
+        "input.txt"
+    })
 }
 
 /// Entire file as one string, with trailing newlines removed.
@@ -33,7 +41,8 @@ pub fn read_all() -> String {
             path.display()
         )
     });
-    text.trim_end_matches(|c| c == '\n' || c == '\r').to_string()
+    text.trim_end_matches(|c| c == '\n' || c == '\r')
+        .to_string()
 }
 
 /// One `String` per line.

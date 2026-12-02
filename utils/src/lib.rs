@@ -1,12 +1,14 @@
 //! Shared helpers for Advent of Code solutions.
 //!
-//! `use utils::*;` gives you the `read_*` functions, `parse::*` (the same parsers
+//! `use utils::*;` gives you `day!`, the `read_*` functions, `parse::*` (the same parsers
 //! working on `&str`), `Grid`, `Point` and `run`.
 
+pub mod day;
 pub mod grid;
 pub mod input;
 pub mod parse;
 
+pub use day::{check_examples, example_cases, example_input, report, timed, Cli};
 pub use grid::{Grid, Point, DIRS4, DIRS8};
 pub use input::*;
 
