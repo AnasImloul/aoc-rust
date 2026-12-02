@@ -10,7 +10,7 @@ use paths::{find_root, resolve, Day};
 use std::{fs, path::Path, process::Command};
 
 #[derive(Parser)]
-#[command(name = "aoc", version, about = "Advent of Code scaffolding and runner")]
+#[command(name = "aoc", version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("AOC_GIT_HASH"), ")"), about = "Advent of Code scaffolding and runner")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -26,12 +26,18 @@ enum Cmd {
         /// Only create files; do not touch the network
         #[arg(long)]
         no_fetch: bool,
+        /// Choose the example input interactively when it can't be found with confidence
+        #[arg(long)]
+        pick: bool,
     },
     /// Unlock part 2: refresh the puzzle text and scaffold part2.rs (default: today)
     Next {
         day: Option<u8>,
         #[arg(short, long)]
         year: Option<i32>,
+        /// Choose the example input interactively when it can't be found with confidence
+        #[arg(long)]
+        pick: bool,
     },
     /// Download input and/or puzzle text (skipped if already cached)
     Fetch {
@@ -83,6 +89,7 @@ fn real_main() -> Result<()> {
             day,
             year,
             no_fetch,
+            pick,
         } => {
             let d = resolve(day, year)?;
             let root = find_root()?;
@@ -90,10 +97,7 @@ fn real_main() -> Result<()> {
             scaffold::create_day(&root, &d)?;
             if !no_fetch {
                 match fetch(&root, &d, true, true, false) {
-                    Ok(Some(page)) => match html::example(&page, 1) {
-                        Some(ex) => scaffold::apply_example(&root, &d, 1, &ex)?,
-                        None => eprintln!("  note: no example found in the puzzle text"),
-                    },
+                    Ok(Some(page)) => offer_example(&root, &d, 1, &page, pick)?,
                     Ok(None) => {}
                     Err(e) => {
                         eprintln!("warning: files were created, but the download failed: {e:#}");
@@ -120,7 +124,7 @@ fn real_main() -> Result<()> {
             let d = resolve(day, year)?;
             fetch(&find_root()?, &d, input, puzzle, force).map(|_| ())
         }
-        Cmd::Next { day, year } => {
+        Cmd::Next { day, year, pick } => {
             let d = resolve(day, year)?;
             let root = find_root()?;
             if !d.dir(&root).join("Cargo.toml").is_file() {
@@ -135,10 +139,7 @@ fn real_main() -> Result<()> {
                 bail!("part 2 is not unlocked yet; submit your part 1 answer on the site first");
             }
             scaffold::create_part2(&root, &d)?;
-            match html::example(&page, 2) {
-                Some(ex) => scaffold::apply_example(&root, &d, 2, &ex)?,
-                None => eprintln!("  note: no example found for part 2; fill in part2.rs by hand"),
-            }
+            offer_example(&root, &d, 2, &page, pick)?;
             println!(
                 "Ready. Try: aoc run {} 2 --example --year {}",
                 d.day, d.year
@@ -290,6 +291,7 @@ fn fetch(root: &Path, d: &Day, input: bool, puzzle: bool, force: bool) -> Result
             bail!("no puzzle text found on the page (is your session cookie valid?)");
         }
         fs::write(&puzzle_path, md)?;
+        fs::write(dir.join("page.html"), &page)?;
         println!("  saved puzzle.md ({parts} part(s))");
         if parts == 1 {
             println!(
@@ -300,4 +302,64 @@ fn fetch(root: &Path, d: &Day, input: bool, puzzle: bool, force: bool) -> Result
         fetched = Some(page);
     }
     Ok(fetched)
+}
+
+/// Writes the example when the parser is confident; otherwise lists what it
+/// found (or, with `pick`, asks which one to use) and leaves the files alone.
+fn offer_example(root: &Path, d: &Day, part: u8, page: &str, pick: bool) -> Result<()> {
+    if let Some(ex) = html::example(page, part as usize) {
+        if ex.confident {
+            return scaffold::apply_example(root, d, part, &ex);
+        }
+    }
+    let candidates = html::candidates(page, part as usize);
+    if candidates.is_empty() {
+        eprintln!("  note: no example found for part {part}; fill in the example and test by hand");
+        return Ok(());
+    }
+    eprintln!("  note: no confident example for part {part}; candidates:");
+    for (i, c) in candidates.iter().enumerate() {
+        let first = c.lines().next().unwrap_or("");
+        let more = if c.trim().lines().count() > 1 {
+            " ..."
+        } else {
+            ""
+        };
+        eprintln!("    {}) {:.60}{more}", i + 1, first);
+    }
+    if !pick {
+        eprintln!("  (run again with --pick to choose one)");
+        return Ok(());
+    }
+    let Some(choice) = prompt("  example number (enter to skip): ")?
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| candidates.get(n.checked_sub(1)?))
+    else {
+        return Ok(());
+    };
+    let mut input = choice.clone();
+    if !input.ends_with('\n') {
+        input.push('\n');
+    }
+    let answer = Some(prompt("  expected answer (enter to skip): ")?).filter(|a| !a.is_empty());
+    scaffold::apply_example(
+        root,
+        d,
+        part,
+        &html::Example {
+            input,
+            answer,
+            confident: true,
+        },
+    )
+}
+
+fn prompt(msg: &str) -> Result<String> {
+    use std::io::{BufRead, Write};
+    eprint!("{msg}");
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    Ok(line.trim().to_string())
 }

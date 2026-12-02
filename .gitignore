@@ -2,4 +2,6 @@ target/
 # AoC asks that puzzle inputs and puzzle text are not redistributed
 **/input.txt
 **/puzzle.md
+**/page.html
+corpus/*.html
 .idea/
