@@ -38,8 +38,9 @@ pub fn part_count(page: &str) -> usize {
 pub struct Example {
     pub input: String,
     pub answer: Option<String>,
-    /// False when the answer is missing or the block looks like an illustration
-    /// (`...` or `^` marker lines), so it should be offered, not written.
+    /// False when the answer is missing or not a number, the block looks like an
+    /// illustration, a trace or a table, or the page has several candidate blocks,
+    /// so it should be offered, not written.
     pub confident: bool,
 }
 
@@ -52,16 +53,53 @@ pub fn example(page: &str, part: usize) -> Option<Example> {
     let art = *arts.get(index)?;
 
     let (own_input, answer) = scan(art);
-    let mut input = own_input.or_else(|| arts[..index].iter().rev().find_map(|a| scan(*a).0))?;
+    let (mut input, source) = match own_input {
+        Some(input) => (input, art),
+        None => arts[..index]
+            .iter()
+            .rev()
+            .find_map(|a| scan(*a).0.map(|input| (input, *a)))?,
+    };
     if !input.ends_with('\n') {
         input.push('\n');
     }
-    let confident = answer.is_some() && !looks_like_illustration(&input);
+    let confident = answer.as_deref().is_some_and(is_numeric)
+        && !looks_like_illustration(&input)
+        && !looks_labelled(&input)
+        && usable_blocks(source) == 1;
     Some(Example {
         input,
         answer,
         confident,
     })
+}
+
+/// Code blocks that could be an example input. With several, which one pairs
+/// with which answer is a guess, so only a single one is trusted.
+fn usable_blocks(art: ElementRef) -> usize {
+    art.select(&selector("pre > code"))
+        .map(|c| c.text().collect::<String>())
+        .filter(|b| !looks_like_illustration(b) && !looks_labelled(b))
+        .count()
+}
+
+/// A block that starts with a label or a table header is a trace or a figure
+/// (`Initial state:`, `== Minute 1 ==`, `Date   ID   Minute`), not puzzle input.
+fn looks_labelled(input: &str) -> bool {
+    let Some(first) = input.lines().find(|l| !l.trim().is_empty()) else {
+        return false;
+    };
+    let lower = first.trim().to_lowercase();
+    const LABELS: [&str; 11] = [
+        "==", "--", "initial", "after", "before", "layer ", "step", "minute", "round", "date ",
+        "value:",
+    ];
+    let header = first
+        .chars()
+        .collect::<Vec<_>>()
+        .windows(4)
+        .any(|w| w[0].is_alphabetic() && w[1] == ' ' && w[2] == ' ' && w[3].is_alphabetic());
+    LABELS.iter().any(|l| lower.starts_with(l)) || header
 }
 
 /// Teaching diagrams, not puzzle input: a line that is a pattern cut off with a
@@ -81,8 +119,9 @@ fn looks_like_illustration(input: &str) -> bool {
 }
 
 /// Every example worth storing as a test case, in reading order. A confident
-/// block example wins on its own. Otherwise the inline examples whose result
-/// is the only number in the same list item or paragraph (`` `abc` gives `3` ``) are used.
+/// block example wins on its own. A page with blocks that aren't trusted yields
+/// nothing. A page without any blocks yields its inline examples whose result is
+/// the only number in the same list item or paragraph (`` `abc` gives `3` ``).
 pub fn examples(page: &str, part: usize) -> Vec<Example> {
     if let Some(ex) = example(page, part) {
         if ex.confident {
@@ -100,6 +139,9 @@ fn inline_cases(page: &str, part: usize) -> Vec<Example> {
     else {
         return Vec::new();
     };
+    if usable_blocks(art) > 0 {
+        return Vec::new();
+    }
     let mut out: Vec<Example> = Vec::new();
     for code in art.select(&selector("code")) {
         let in_pre = code
@@ -402,5 +444,28 @@ mod tests {
         let html = "<article class=\"day-desc\"><p><code>FBFBBF</code> is row <code>44</code>, \
             column <code>5</code>, seat <code>357</code>.</p></article>";
         assert!(examples(html, 1).is_empty());
+    }
+
+    #[test]
+    fn labelled_and_non_numeric_blocks_are_unconfident() {
+        let labelled = "<article class=\"day-desc\"><pre><code>Initial state:\n.#.\n</code></pre>\
+            <p>gives <code>7</code></p></article>";
+        assert!(!example(labelled, 1).unwrap().confident);
+        let text_answer = "<article class=\"day-desc\"><pre><code>abc\n</code></pre>\
+            <p>gives <code>easter</code></p></article>";
+        assert!(!example(text_answer, 1).unwrap().confident);
+        let fine = "<article class=\"day-desc\"><pre><code>3   4\n</code></pre>\
+            <p>gives <code>7</code></p></article>";
+        assert!(example(fine, 1).unwrap().confident);
+    }
+
+    #[test]
+    fn several_blocks_are_not_trusted() {
+        let html = "<article class=\"day-desc\"><pre><code>one\n</code></pre>\
+            <p>gives <code>3</code></p><pre><code>two\n</code></pre>\
+            <p>gives <code>5</code></p></article>";
+        assert!(!example(html, 1).unwrap().confident);
+        assert!(examples(html, 1).is_empty());
+        assert_eq!(candidates(html, 1).len(), 2);
     }
 }
