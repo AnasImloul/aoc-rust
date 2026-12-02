@@ -54,7 +54,11 @@ fn part2(nums: &[i64]) -> i64 { ... }
 
 Everything but the code lives in the day's `data/` folder. Examples: `data/example.txt` holds the input and `example.answers` the expected
 values (`part1: 16`). Extra cases are `data/example2.txt` + `data/example2.answers`, and so on; every part is
-checked against every case that has an answer for it. `aoc new` / `aoc next` fill these in when the
+checked against every case that has an answer for it.
+Answers can span several lines (everything up to the next `partN:` line). Many tiny single-line
+examples go in `data/cases.tsv`, one `input<TAB>part<TAB>answer` row each. While examples run
+(`--example` or `cargo test`), `use_example()` is true, so a part can use smaller parameters than
+the real input needs. `aoc new` / `aoc next` fill these in when the
 parser is confident.
 
 Without the tool: `cargo run -p y2026-day01 -- [part] [--example]`, `cargo test -p y2026-day01`.

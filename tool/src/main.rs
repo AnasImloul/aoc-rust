@@ -268,6 +268,9 @@ fn fetch(root: &Path, d: &Day, input: bool, puzzle: bool, force: bool) -> Result
 /// found (or, with `pick`, asks which one to use) and leaves the files alone.
 fn offer_example(root: &Path, d: &Day, part: u8, page: &str, pick: bool) -> Result<()> {
     let mut cases = html::examples(page, part as usize);
+    if scaffold::fits_tsv(&cases) {
+        return scaffold::add_tsv_cases(root, d, part, &cases);
+    }
     if !cases.is_empty() {
         let rest = cases.split_off(1);
         scaffold::apply_example(root, d, part, &cases[0])?;

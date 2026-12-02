@@ -126,6 +126,52 @@ pub fn add_extra_cases(root: &Path, d: &Day, part: u8, cases: &[Example]) -> Res
     Ok(())
 }
 
+/// Many tiny examples go to one `cases.tsv` instead of two files each.
+const TSV_MIN_CASES: usize = 3;
+
+pub fn fits_tsv(cases: &[Example]) -> bool {
+    cases.len() >= TSV_MIN_CASES
+        && cases.iter().all(|c| {
+            let input = c.input.trim_end();
+            c.answer.is_some()
+                && !input.is_empty()
+                && !input.contains(['\n', '\t'])
+                && c.answer
+                    .as_deref()
+                    .is_some_and(|a| !a.contains(['\n', '\t']))
+        })
+}
+
+/// Appends `input<TAB>part<TAB>answer` rows, skipping rows already present.
+pub fn add_tsv_cases(root: &Path, d: &Day, part: u8, cases: &[Example]) -> Result<()> {
+    let path = d.dir(root).join("data").join("cases.tsv");
+    let mut text = fs::read_to_string(&path).unwrap_or_default();
+    let mut added = 0;
+    for case in cases {
+        let row = format!(
+            "{}\t{part}\t{}",
+            case.input.trim_end(),
+            case.answer.as_deref().unwrap_or_default()
+        );
+        if text.lines().any(|l| l == row) {
+            continue;
+        }
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&row);
+        text.push('\n');
+        added += 1;
+    }
+    if added > 0 {
+        fs::write(&path, text)?;
+        println!(
+            "  cases.tsv: added {added} row(s) for part {part} (guessed from the text, please verify)"
+        );
+    }
+    Ok(())
+}
+
 /// The case whose input equals `input`, else the empty `example.txt`, else a new `exampleN.txt`.
 fn case_stem(dir: &Path, input: &str) -> Result<String> {
     let same = |a: &str, b: &str| a.trim_end() == b.trim_end();
@@ -160,7 +206,11 @@ fn record_answer(dir: &Path, stem: &str, part: u8, answer: &str) -> Result<bool>
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
-    text.push_str(&format!("{key} {answer}\n"));
+    if answer.contains('\n') {
+        text.push_str(&format!("{key}\n{}\n", answer.trim_end()));
+    } else {
+        text.push_str(&format!("{key} {answer}\n"));
+    }
     fs::write(&path, text)?;
     Ok(true)
 }
@@ -203,5 +253,27 @@ mod tests {
         assert_eq!(got.0, "part1: 3\npart2: 6\n");
         assert_eq!(got.1, "xyz\n");
         assert_eq!(got.2, "part2: 9\n");
+    }
+
+    #[test]
+    fn tiny_cases_go_to_one_tsv() {
+        let tmp = std::env::temp_dir().join(format!("aoc-tsv-{}", std::process::id()));
+        let d = Day { year: 2099, day: 2 };
+        let data = d.dir(&tmp).join("data");
+        fs::create_dir_all(&data).unwrap();
+        let ex = |input: &str, answer: &str| Example {
+            input: input.into(),
+            answer: Some(answer.into()),
+            confident: true,
+        };
+        let cases = [ex("a", "1"), ex("b", "2"), ex("c", "3")];
+        assert!(fits_tsv(&cases));
+        assert!(!fits_tsv(&cases[..2]));
+        assert!(!fits_tsv(&[ex("a", "1"), ex("b", "2"), ex("x\ny", "3")]));
+        add_tsv_cases(&tmp, &d, 1, &cases).unwrap();
+        add_tsv_cases(&tmp, &d, 1, &cases).unwrap();
+        let got = fs::read_to_string(data.join("cases.tsv")).unwrap();
+        fs::remove_dir_all(&tmp).unwrap();
+        assert_eq!(got, "a\t1\t1\nb\t1\t2\nc\t1\t3\n");
     }
 }
