@@ -5,7 +5,7 @@ aoc-rust/
 ├── Cargo.toml        workspace (day crates are picked up by the `20*/*` glob)
 ├── tool/             the `aoc` CLI
 ├── utils/            input readers, parsers, Grid/Point, timing
-└── 2026/day01/       generated: Cargo.toml, example.txt, input.txt, puzzle.md, src/bin/part1.rs (part2.rs via `aoc next`)
+└── 2026/day01/       generated: Cargo.toml, src/main.rs, data/ (example*.txt/.answers, input.txt, puzzle.md)
 ```
 
 ## Setup
@@ -27,7 +27,7 @@ Keep the session cookie out of the repo; it is a login credential.
 aoc new            # today's puzzle (December only; unlock time is midnight US Eastern)
 aoc new 5          # day 5 of the current year
 aoc new 5 -y 2025
-aoc next 5         # after submitting part 1: refresh puzzle.md, create part2.rs
+aoc next 5         # after submitting part 1: refresh puzzle.md, add part2 to main.rs
 aoc run 5 1 --example   # part 1 on example.txt
 aoc run 5 2             # part 2 on input.txt (release build)
 aoc test 5
@@ -36,9 +36,31 @@ aoc fetch 5 --puzzle --force   # refresh puzzle.md only
 
 Existing files are never overwritten. Inputs are cached; nothing is downloaded twice unless you pass `--force`.
 
+## Writing a solution
+
+Each day is one file, `src/main.rs`:
+
+```rust
+use utils::*;
+
+day!(parse, part1, part2);
+
+fn parse(input: &str) -> Vec<i64> { parse::parsed(input) }
+fn part1(nums: &[i64]) -> i64 { ... }
+fn part2(nums: &[i64]) -> i64 { ... }
+```
+
+`parse` runs once and each part receives its result. `day!` generates `main` (timing each step) and the example tests.
+
+Everything but the code lives in the day's `data/` folder. Examples: `data/example.txt` holds the input and `example.answers` the expected
+values (`part1: 16`). Extra cases are `data/example2.txt` + `data/example2.answers`, and so on; every part is
+checked against every case that has an answer for it. `aoc new` / `aoc next` fill these in when the
+parser is confident.
+
+Without the tool: `cargo run -p y2026-day01 -- [part] [--example]`, `cargo test -p y2026-day01`.
+
 ## Reading input in a solution
 
-`use utils::*;` then any of: `read_all`, `read_lines`, `read_tokens`, `read_parsed::<T>`,
-`read_grid`, `read_paragraphs`, `read_ints`, `read_ints_per_line`. The same parsers exist as
-`parse::lines(&str)` etc. for use on the example in tests. `run(|| ...)` prints the answer and timing.
-Without the tool: `cargo run -p y2026-day01 --bin y2026-day01-part1 -- --example`.
+`day!` already reads the input. For helpers inside `parse`, `use utils::*;` gives `parse::lines`,
+`parse::parsed::<T>`, `parse::grid`, `parse::paragraphs`, `parse::ints`, `parse::ints_per_line` and
+`parse::tokens`. The `read_*` functions and `run(|| ...)` remain available for scripts that don't use `day!`.

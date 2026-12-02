@@ -7,14 +7,10 @@ use std::{
 };
 
 const CARGO_TOML: &str = include_str!("../templates/Cargo.toml.tmpl");
-const PART_RS: &str = include_str!("../templates/part.rs.tmpl");
+const DAY_RS: &str = include_str!("../templates/day.rs.tmpl");
 
-fn render(template: &str, d: &Day, part: Option<u8>) -> String {
-    template
-        .replace("{{pkg}}", &d.pkg())
-        .replace("{{year}}", &d.year.to_string())
-        .replace("{{day}}", &d.day.to_string())
-        .replace("{{part}}", &part.map(|p| p.to_string()).unwrap_or_default())
+fn render(template: &str, d: &Day) -> String {
+    template.replace("{{pkg}}", &d.pkg())
 }
 
 /// Writes the file only if it does not exist yet. Returns whether it was created.
@@ -37,14 +33,16 @@ fn write_new(path: &Path, content: &str) -> Result<bool> {
 
 pub fn create_day(root: &Path, d: &Day) -> Result<()> {
     let dir = d.dir(root);
-    let bin = dir.join("src").join("bin");
-    fs::create_dir_all(&bin).with_context(|| format!("creating {}", bin.display()))?;
+    let src = dir.join("src");
+    let data = dir.join("data");
+    for sub in [&src, &data] {
+        fs::create_dir_all(sub).with_context(|| format!("creating {}", sub.display()))?;
+    }
 
     let files: Vec<(PathBuf, String)> = vec![
-        (dir.join("Cargo.toml"), render(CARGO_TOML, d, None)),
-        (bin.join("part1.rs"), render(PART_RS, d, Some(1))),
-        (dir.join("src").join("lib.rs"), String::new()),
-        (dir.join("example.txt"), String::new()),
+        (dir.join("Cargo.toml"), render(CARGO_TOML, d)),
+        (src.join("main.rs"), render(DAY_RS, d)),
+        (data.join("example.txt"), String::new()),
     ];
     for (path, content) in files {
         let rel = path.strip_prefix(root).unwrap_or(&path);
@@ -57,126 +55,114 @@ pub fn create_day(root: &Path, d: &Day) -> Result<()> {
     Ok(())
 }
 
-/// Adds part2.rs and its `[[bin]]` entry to the day's manifest (never overwrites).
+/// Adds `part2` to the day's `day!` call and appends a stub with part 1's signature.
+/// Does nothing if part 2 is already there.
 pub fn create_part2(root: &Path, d: &Day) -> Result<()> {
-    let dir = d.dir(root);
-    let path = dir.join("src").join("bin").join("part2.rs");
-    let rel = path.strip_prefix(root).unwrap_or(&path);
-    if write_new(&path, &render(PART_RS, d, Some(2)))? {
-        println!("  created {}", rel.display());
-    } else {
-        println!("  exists  {} (kept)", rel.display());
-    }
-
-    let manifest = dir.join("Cargo.toml");
-    let text =
-        fs::read_to_string(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
-    let name = format!("{}-part2", d.pkg());
-    if !text.contains(&format!("\"{name}\"")) {
-        let entry = format!("[[bin]]\nname = \"{name}\"\npath = \"src/bin/part2.rs\"\n\n");
-        let text = match text.find("[dependencies]") {
-            Some(i) => format!("{}{}{}", &text[..i], entry, &text[i..]),
-            None => format!("{text}\n{entry}"),
-        };
-        fs::write(&manifest, text)?;
-        println!("  updated Cargo.toml (added part 2 binary)");
-    }
-    Ok(())
-}
-
-/// Writes the example input and fills the expected answer into the part's test.
-/// Non-empty example files and already-filled assertions are never touched.
-/// Part 2 reuses example.txt when its example is identical, else uses example2.txt.
-pub fn apply_example(root: &Path, d: &Day, part: u8, ex: &Example) -> Result<()> {
-    let dir = d.dir(root);
-    let mut file = "example.txt";
-    if part == 2 {
-        let first = fs::read_to_string(dir.join("example.txt")).unwrap_or_default();
-        if !first.trim().is_empty() && first != ex.input {
-            file = "example2.txt";
-        }
-    }
-    let example_path = dir.join(file);
-    if is_blank(&example_path) {
-        fs::write(&example_path, &ex.input)?;
-        println!("  saved {file} (from the puzzle text)");
-    } else {
-        println!("  {file} already has content, kept");
-    }
-
-    let part_path = dir.join("src").join("bin").join(format!("part{part}.rs"));
-    let Ok(src) = fs::read_to_string(&part_path) else {
-        return Ok(());
-    };
-    let mut out = src.replace(
-        "include_str!(\"../../example.txt\")",
-        &format!("include_str!(\"../../{file}\")"),
-    );
-    match &ex.answer {
-        Some(a) if out.contains("\"TODO\"") => {
-            out = out.replace("\"TODO\"", &format!("{a:?}"));
-            println!("  part{part}.rs test expects {a} (guessed from the text, please verify)");
-        }
-        Some(_) => println!("  part{part}.rs test already filled in, kept"),
-        None => eprintln!("  warning: no expected answer found; fill in the TODO in part{part}.rs"),
-    }
-    if out != src {
-        fs::write(&part_path, out)?;
-    }
-    Ok(())
-}
-
-/// Adds the remaining example cases to the part's tests as one extra test.
-/// Does nothing if the part file has no tests module or already has the test.
-pub fn add_extra_cases(root: &Path, d: &Day, part: u8, cases: &[Example]) -> Result<()> {
-    let part_path = d
-        .dir(root)
-        .join("src")
-        .join("bin")
-        .join(format!("part{part}.rs"));
-    let Ok(src) = fs::read_to_string(&part_path) else {
-        return Ok(());
-    };
-    match insert_extra_cases(&src, cases) {
+    let path = d.dir(root).join("src").join("main.rs");
+    let src = fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    match add_part2(&src) {
         Some(out) => {
-            fs::write(&part_path, out)?;
-            println!(
-                "  part{part}.rs: added {} more example case(s) (guessed from the text, please verify)",
-                cases.len()
-            );
+            fs::write(&path, out)?;
+            println!("  updated src/main.rs (added part2)");
         }
-        None => println!(
-            "  part{part}.rs: extra example cases not added (already present or no tests module)"
+        None => println!("  src/main.rs already has part2 (kept)"),
+    }
+    Ok(())
+}
+
+fn add_part2(src: &str) -> Option<String> {
+    if src.contains("fn part2") {
+        return None;
+    }
+    let start = src.find("day!(")? + "day!(".len();
+    let end = start + src[start..].find(')')?;
+    let args: Vec<&str> = src[start..end].split(',').map(str::trim).collect();
+    if args.len() != 2 {
+        return None;
+    }
+    let signature = src
+        .lines()
+        .find(|l| l.trim_start().starts_with("fn part1("))
+        .and_then(|l| l.split('{').next())
+        .map(|l| l.trim_end().replace("fn part1(", "fn part2("))
+        .unwrap_or_else(|| "fn part2(_data: &[&str]) -> usize".to_string());
+    Some(format!(
+        "{}{}, part2{}\n{} {{\n    todo!()\n}}\n",
+        &src[..start],
+        args.join(", "),
+        &src[end..].trim_end(),
+        signature
+    ))
+}
+
+/// Writes the example as an `example*.txt` case with its expected answer in the
+/// matching `.answers` file. Existing files and recorded answers are never touched;
+/// an identical existing case is reused, a different one gets the next free number.
+pub fn apply_example(root: &Path, d: &Day, part: u8, ex: &Example) -> Result<()> {
+    let dir = d.dir(root).join("data");
+    let stem = case_stem(&dir, &ex.input)?;
+    match &ex.answer {
+        Some(a) => {
+            if record_answer(&dir, &stem, part, a)? {
+                println!(
+                    "  {stem}.answers: part{part} = {a} (guessed from the text, please verify)"
+                );
+            } else {
+                println!("  {stem}.answers already has part{part}, kept");
+            }
+        }
+        None => eprintln!(
+            "  warning: no expected answer found; add `part{part}: ...` to {stem}.answers"
         ),
     }
     Ok(())
 }
 
-fn insert_extra_cases(src: &str, cases: &[Example]) -> Option<String> {
-    if cases.is_empty() || src.contains("fn extra_examples") || !src.contains("mod tests") {
-        return None;
+/// Stores the remaining example cases of a part, each as its own case.
+pub fn add_extra_cases(root: &Path, d: &Day, part: u8, cases: &[Example]) -> Result<()> {
+    for case in cases {
+        apply_example(root, d, part, case)?;
     }
-    let end = src.rfind('}')?;
-    let rows: String = cases
-        .iter()
-        .map(|c| {
-            format!(
-                "            ({:?}, {:?}),\n",
-                c.input.trim_end_matches('\n'),
-                c.answer.as_deref().unwrap_or("TODO")
-            )
-        })
-        .collect();
-    Some(format!(
-        "{}\n    #[test]\n    fn extra_examples() {{\n        for (input, expected) in [\n{rows}        ] {{\n            assert_eq!(solve(input).to_string(), expected, \"{{input}}\");\n        }}\n    }}\n}}\n",
-        src[..end].trim_end_matches(' ')
-    ))
+    Ok(())
 }
 
-fn is_blank(path: &Path) -> bool {
-    fs::read_to_string(path)
-        .map(|s| s.trim().is_empty())
-        .unwrap_or(true)
+/// The case whose input equals `input`, else the empty `example.txt`, else a new `exampleN.txt`.
+fn case_stem(dir: &Path, input: &str) -> Result<String> {
+    let same = |a: &str, b: &str| a.trim_end() == b.trim_end();
+    let mut n = 1;
+    loop {
+        let stem = if n == 1 {
+            "example".to_string()
+        } else {
+            format!("example{n}")
+        };
+        let path = dir.join(format!("{stem}.txt"));
+        match fs::read_to_string(&path) {
+            Ok(text) if same(&text, input) => return Ok(stem),
+            Ok(text) if !text.trim().is_empty() => n += 1,
+            _ => {
+                fs::write(&path, input)?;
+                println!("  saved {stem}.txt (from the puzzle text)");
+                return Ok(stem);
+            }
+        }
+    }
+}
+
+/// Appends `part{N}: answer` unless that part already has one. Returns whether it wrote.
+fn record_answer(dir: &Path, stem: &str, part: u8, answer: &str) -> Result<bool> {
+    let path = dir.join(format!("{stem}.answers"));
+    let mut text = fs::read_to_string(&path).unwrap_or_default();
+    let key = format!("part{part}:");
+    if text.lines().any(|l| l.trim_start().starts_with(&key)) {
+        return Ok(false);
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!("{key} {answer}\n"));
+    fs::write(&path, text)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -184,18 +170,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn inserts_extra_test_once() {
-        let src =
-            "fn solve() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn example() {}\n}\n";
-        let case = Example {
-            input: "abc\n".into(),
-            answer: Some("3".into()),
+    fn adds_part2_once() {
+        let src = "use utils::*;\n\nday!(parse, part1);\n\nfn parse(i: &str) -> Vec<i64> { vec![] }\n\nfn part1(data: &[i64]) -> i64 {\n    0\n}\n";
+        let out = add_part2(src).unwrap();
+        assert!(out.contains("day!(parse, part1, part2);"));
+        assert!(out.contains("fn part2(data: &[i64]) -> i64 {\n    todo!()\n}"));
+        assert!(add_part2(&out).is_none());
+    }
+
+    #[test]
+    fn stores_cases_with_answers() {
+        let tmp = std::env::temp_dir().join(format!("aoc-scaffold-{}", std::process::id()));
+        let d = Day { year: 2099, day: 1 };
+        let data = d.dir(&tmp).join("data");
+        fs::create_dir_all(&data).unwrap();
+        let ex = |input: &str, answer: &str| Example {
+            input: input.into(),
+            answer: Some(answer.into()),
             confident: true,
         };
-        let out = insert_extra_cases(src, &[case]).unwrap();
-        assert!(out.contains("(\"abc\", \"3\"),"));
-        assert!(out.trim_end().ends_with("}\n}"));
-        assert!(insert_extra_cases(&out, &[]).is_none());
-        assert!(out.matches("fn extra_examples").count() == 1);
+        apply_example(&tmp, &d, 1, &ex("abc\n", "3")).unwrap();
+        apply_example(&tmp, &d, 2, &ex("abc\n", "6")).unwrap();
+        apply_example(&tmp, &d, 2, &ex("xyz\n", "9")).unwrap();
+        apply_example(&tmp, &d, 1, &ex("abc\n", "99")).unwrap();
+        let read = |f: &str| fs::read_to_string(data.join(f)).unwrap();
+        let got = (
+            read("example.answers"),
+            read("example2.txt"),
+            read("example2.answers"),
+        );
+        fs::remove_dir_all(&tmp).unwrap();
+        assert_eq!(got.0, "part1: 3\npart2: 6\n");
+        assert_eq!(got.1, "xyz\n");
+        assert_eq!(got.2, "part2: 9\n");
     }
 }

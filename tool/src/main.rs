@@ -54,7 +54,7 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Run one part of a day, or both parts (built once, then timed) if no part is given
+    /// Run one part of a day, or both parts if no part is given
     Run {
         day: u8,
         part: Option<u8>,
@@ -169,11 +169,6 @@ fn real_main() -> Result<()> {
                     d.year
                 );
             }
-            let pkg = d.pkg();
-            let Some(part) = part else {
-                return run_both(&root, &dir, &d, example, debug);
-            };
-            let bin = format!("{pkg}-part{part}");
             let mut cmd = Command::new("cargo");
             cmd.current_dir(&root)
                 .env("AOC_DAY_DIR", &dir)
@@ -181,9 +176,12 @@ fn real_main() -> Result<()> {
             if !debug {
                 cmd.arg("--release");
             }
-            cmd.args(["-p", pkg.as_str(), "--bin", bin.as_str()]);
+            cmd.args(["-p", d.pkg().as_str(), "--"]);
+            if let Some(part) = part {
+                cmd.arg(part.to_string());
+            }
             if example {
-                cmd.args(["--", "--example"]);
+                cmd.arg("--example");
             }
             let status = cmd.status().context("failed to launch cargo")?;
             std::process::exit(status.code().unwrap_or(1));
@@ -196,56 +194,16 @@ fn real_main() -> Result<()> {
             }
             let d = resolve(day, year)?;
             let root = find_root()?;
-            let pkg = d.pkg();
             let mut cmd = Command::new("cargo");
-            cmd.current_dir(&root).args(["test", "-p", pkg.as_str()]);
+            cmd.current_dir(&root)
+                .args(["test", "-p", d.pkg().as_str()]);
             if let Some(part) = part {
-                cmd.args(["--bin", format!("{pkg}-part{part}").as_str()]);
+                cmd.args(["--", format!("examples::part{part}").as_str()]);
             }
             let status = cmd.status().context("failed to launch cargo")?;
             std::process::exit(status.code().unwrap_or(1));
         }
     }
-}
-
-/// Builds the day once, then runs the part binaries directly so compile time and
-/// cargo's startup are not part of the timings the binaries print.
-fn run_both(root: &Path, dir: &Path, d: &Day, example: bool, debug: bool) -> Result<()> {
-    let pkg = d.pkg();
-    let mut build = Command::new("cargo");
-    build.current_dir(root).args(["build", "-q"]);
-    if !debug {
-        build.arg("--release");
-    }
-    build.args(["-p", pkg.as_str(), "--bins"]);
-    if !build.status().context("failed to launch cargo")?.success() {
-        std::process::exit(1);
-    }
-
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join("target"));
-    let target = target.join(if debug { "debug" } else { "release" });
-
-    let mut failed = false;
-    for part in [1, 2] {
-        if part == 2 && !dir.join("src/bin/part2.rs").is_file() {
-            println!("part 2 not scaffolded yet (run `aoc next {}`)", d.day);
-            break;
-        }
-        println!("part {part}");
-        let mut cmd = Command::new(target.join(format!("{pkg}-part{part}")));
-        cmd.env("AOC_DAY_DIR", dir);
-        if example {
-            cmd.arg("--example");
-        }
-        let status = cmd.status().context("failed to run part binary")?;
-        failed |= !status.success();
-    }
-    if failed {
-        std::process::exit(1);
-    }
-    Ok(())
 }
 
 fn is_nonempty(path: &Path) -> bool {
@@ -262,8 +220,10 @@ fn fetch(root: &Path, d: &Day, input: bool, puzzle: bool, force: bool) -> Result
     };
     let dir = d.dir(root);
     fs::create_dir_all(&dir)?;
-    let input_path = dir.join("input.txt");
-    let puzzle_path = dir.join("puzzle.md");
+    let data = dir.join("data");
+    fs::create_dir_all(&data)?;
+    let input_path = data.join("input.txt");
+    let puzzle_path = data.join("puzzle.md");
 
     let need_input = input && (force || !is_nonempty(&input_path));
     let need_puzzle = puzzle && (force || !puzzle_path.exists());
@@ -291,7 +251,7 @@ fn fetch(root: &Path, d: &Day, input: bool, puzzle: bool, force: bool) -> Result
             bail!("no puzzle text found on the page (is your session cookie valid?)");
         }
         fs::write(&puzzle_path, md)?;
-        fs::write(dir.join("page.html"), &page)?;
+        fs::write(data.join("page.html"), &page)?;
         println!("  saved puzzle.md ({parts} part(s))");
         if parts == 1 {
             println!(
