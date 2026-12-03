@@ -99,11 +99,7 @@ fn real_main() -> Result<()> {
             );
             Ok(())
         }
-        Cmd::Fetch {
-            day,
-            year,
-            force,
-        } => {
+        Cmd::Fetch { day, year, force } => {
             let d = resolve(day, year)?;
             fetch(&find_root()?, &d, force)
         }
