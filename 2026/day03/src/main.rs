@@ -14,12 +14,9 @@ fn rotate(step: (i32, i32)) -> (i32, i32) {
     (-step.1, step.0)
 }
 
-fn out_of_bounds(grid: &[&[u8]], pos: (i32, i32)) -> bool {
-    pos.0 < 0 || pos.1 < 0 || pos.0 >= grid.len() as i32 || pos.1 >= grid[0].len() as i32
-}
 fn is_square(grid: &[&[u8]], mut pos: (i32, i32), mut step: (i32, i32)) -> bool {
     for _ in 0..4 {
-        if out_of_bounds(grid, pos) || grid[pos.0 as usize][pos.1 as usize] != b'#' {
+        if grid[pos.0 as usize][pos.1 as usize] != b'#' {
             return false;
         }
 
@@ -47,26 +44,36 @@ fn part1(data: &[&[u8]]) -> usize {
     let n = data.len() as i32;
     let m = data[0].len() as i32;
 
-    par_sum(
-        n,
-        &(|row| {
-            iproduct!(0..m, 1..n)
-                .filter(|&(col, size)| is_square(data, (row, col), (size, 0)))
-                .count()
-        }),
-    )
+    par_sum(n, &|row| {
+        let mut count = 0;
+        for col in 0..m {
+            if data[row as usize][col as usize] != b'#' {
+                continue;
+            }
+            for size in 1..(n - row).min(m - col) {
+                count += is_square(data, (row, col), (size, 0)) as usize;
+            }
+        }
+        count
+    })
 }
 
 fn part2(data: &[&[u8]]) -> usize {
     let n = data.len() as i32;
     let m = data[0].len() as i32;
 
-    par_sum(
-        n,
-        &(|row| {
-            iproduct!(0..m, 1..n, 0..m)
-                .filter(|&(col, dx, dy)| is_square(data, (row, col), (dx, dy)))
-                .count()
-        }),
-    )
+    par_sum(n, &|row| {
+        let mut count = 0;
+        for col in 0..m {
+            if data[row as usize][col as usize] != b'#' {
+                continue;
+            }
+            for dx in 1..(n - row).min(m - col) {
+                for dy in 0..=row.min(m - col - dx - 1) {
+                    count += is_square(data, (row, col), (dx, dy)) as usize;
+                }
+            }
+        }
+        count
+    })
 }
