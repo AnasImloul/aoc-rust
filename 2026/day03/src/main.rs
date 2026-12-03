@@ -30,20 +30,38 @@ fn is_square(grid: &[&[u8]], mut pos: (i32, i32), mut step: (i32, i32)) -> bool 
     true
 }
 
+fn par_sum(n: i32, per_row: impl Fn(i32) -> usize + Sync) -> usize {
+    let threads = std::thread::available_parallelism().map_or(1, |t| t.get());
+    let per_row = &per_row;
+
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                scope.spawn(move || (t as i32..n).step_by(threads).map(per_row).sum::<usize>())
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).sum()
+    })
+}
+
 fn part1(data: &[&[u8]]) -> usize {
     let n = data.len() as i32;
     let m = data[0].len() as i32;
 
-    iproduct!(0..n, 0..m, 1..n)
-        .filter(|&(row, col, size)| is_square(data, (row, col), (size, 0)))
-        .count()
+    par_sum(n, |row| {
+        iproduct!(0..m, 1..n)
+            .filter(|&(col, size)| is_square(data, (row, col), (size, 0)))
+            .count()
+    })
 }
 
 fn part2(data: &[&[u8]]) -> usize {
     let n = data.len() as i32;
     let m = data[0].len() as i32;
 
-    iproduct!(0..n, 0..m, 1..n, 0..m)
-        .filter(|&(row, col, dx, dy)| is_square(data, (row, col), (dx, dy)))
-        .count()
+    par_sum(n, |row| {
+        iproduct!(0..m, 1..n, 0..m)
+            .filter(|&(col, dx, dy)| is_square(data, (row, col), (dx, dy)))
+            .count()
+    })
 }
