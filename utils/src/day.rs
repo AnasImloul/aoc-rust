@@ -26,7 +26,13 @@
 
 use crate::{data_dir, force_example, use_example};
 use serde::Deserialize;
-use std::{collections::BTreeMap, fmt::Display, fs, path::Path, time::Instant};
+use std::{
+    collections::BTreeMap,
+    fmt::Display,
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 #[macro_export]
 macro_rules! day {
@@ -40,7 +46,18 @@ macro_rules! day {
         fn main() {
             let cli = $crate::Cli::from_env(&[$($n),+]);
             let input = if cli.example { String::new() } else { $crate::read_all() };
-            let shared = (!cli.example).then(|| $crate::timed("parse", || $parse(&input)));
+            let mut answers: Vec<String> = Vec::new();
+            if cli.bench {
+                $crate::bench_header();
+            }
+            let shared = (!cli.example).then(|| {
+                if cli.bench {
+                    $crate::bench("parse", cli.iterations, || $parse(&input));
+                    $parse(&input)
+                } else {
+                    $crate::timed("parse", || $parse(&input))
+                }
+            });
             $(
                 if cli.wants($n) {
                     let (text, owned);
@@ -52,9 +69,17 @@ macro_rules! day {
                             &owned
                         }
                     };
-                    $crate::report($n, || $part(data));
+                    if cli.bench {
+                        let answer = $crate::bench(&format!("part {}", $n), cli.iterations, || $part(data));
+                        answers.push(format!("part {}: {answer}", $n));
+                    } else {
+                        $crate::report($n, || $part(data));
+                    }
                 }
             )+
+            for answer in answers {
+                println!("{answer}");
+            }
         }
 
         #[cfg(test)]
@@ -77,19 +102,33 @@ macro_rules! day {
 
 pub struct Cli {
     pub example: bool,
+    pub bench: bool,
+    pub iterations: Option<usize>,
     part: Option<u8>,
 }
 
 impl Cli {
-    /// Reads `[part] [--example]`; exits with a message if the part isn't one of `parts`.
+    /// Reads `[part] [--example] [--bench] [--iterations=N]`; exits with a message if the part
+    /// isn't one of `parts`.
     pub fn from_env(parts: &[u8]) -> Self {
         let part = std::env::args().skip(1).find_map(|a| a.parse::<u8>().ok());
         if let Some(p) = part.filter(|p| !parts.contains(p)) {
             eprintln!("error: part {p} is not defined in this day (defined: {parts:?})");
             std::process::exit(2);
         }
+        let iterations = std::env::args()
+            .find_map(|a| a.strip_prefix("--iterations=").map(str::to_owned))
+            .map(|n| match n.parse::<usize>() {
+                Ok(n) if n > 0 => n,
+                _ => {
+                    eprintln!("error: --iterations must be a positive integer, got {n:?}");
+                    std::process::exit(2);
+                }
+            });
         Cli {
             example: use_example(),
+            bench: std::env::args().any(|a| a == "--bench"),
+            iterations,
             part,
         }
     }
@@ -110,6 +149,106 @@ pub fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
 pub fn report<T: Display>(part: u8, f: impl FnOnce() -> T) {
     let answer = timed(&format!("part {part}"), f);
     println!("part {part}: {answer}");
+}
+
+const BENCH_BUDGET: Duration = Duration::from_secs(1);
+const BENCH_MIN_RUNS: usize = 10;
+const BENCH_MAX_RUNS: usize = 100_000;
+const WARMUP_BUDGET: Duration = Duration::from_millis(100);
+const WARMUP_MAX_RUNS: usize = 3;
+
+struct Style(bool);
+
+impl Style {
+    fn detect() -> Self {
+        use std::io::IsTerminal;
+        Style(std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none())
+    }
+
+    fn wrap(&self, code: &str, text: &str) -> String {
+        if self.0 {
+            format!("\x1b[{code}m{text}\x1b[0m")
+        } else {
+            text.to_string()
+        }
+    }
+
+    fn bold(&self, text: &str) -> String {
+        self.wrap("1", text)
+    }
+
+    fn dim(&self, text: &str) -> String {
+        self.wrap("2", text)
+    }
+}
+
+/// Prints the column titles for the rows that `bench` prints.
+pub fn bench_header() {
+    let style = Style::detect();
+    let titles = ["runs", "min", "median", "mean", "max", "stddev"];
+    let widths = [7, 9, 9, 9, 9, 9];
+    let mut line = format!("{:<7}", "");
+    let mut width = 7;
+    for (title, w) in titles.iter().zip(widths) {
+        line.push_str(&format!("  {title:>w$}"));
+        width += 2 + w;
+    }
+    eprintln!("{}", style.dim(&line));
+    eprintln!("{}", style.dim(&"─".repeat(width)));
+}
+
+/// Runs `f` repeatedly and prints one table row (runs, min, median, mean, max, stddev) to
+/// stderr. With `iterations` it does exactly that many timed runs, otherwise it keeps going
+/// for about a second (at least 10 runs). Returns the value of the last run.
+pub fn bench<T>(label: &str, iterations: Option<usize>, mut f: impl FnMut() -> T) -> T {
+    let warmup = Instant::now();
+    let mut warmup_runs = 0;
+    while warmup_runs == 0 || (warmup_runs < WARMUP_MAX_RUNS && warmup.elapsed() < WARMUP_BUDGET) {
+        std::hint::black_box(f());
+        warmup_runs += 1;
+    }
+
+    let mut samples = Vec::new();
+    let start = Instant::now();
+    let value = loop {
+        let run = Instant::now();
+        let value = std::hint::black_box(f());
+        samples.push(run.elapsed());
+        let done = match iterations {
+            Some(n) => samples.len() >= n,
+            None => {
+                samples.len() >= BENCH_MAX_RUNS
+                    || (samples.len() >= BENCH_MIN_RUNS && start.elapsed() >= BENCH_BUDGET)
+            }
+        };
+        if done {
+            break value;
+        }
+    };
+
+    samples.sort_unstable();
+    let secs: Vec<f64> = samples.iter().map(Duration::as_secs_f64).collect();
+    let n = secs.len();
+    let mean = secs.iter().sum::<f64>() / n as f64;
+    let variance = secs.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / n as f64;
+    let median = if n % 2 == 1 {
+        samples[n / 2]
+    } else {
+        (samples[n / 2 - 1] + samples[n / 2]) / 2
+    };
+    let style = Style::detect();
+    let cell = |d: Duration| format!("{:>9}", format!("{d:.2?}"));
+    eprintln!(
+        "{}  {}  {}  {}  {}  {}  {}",
+        style.bold(&format!("{label:<7}")),
+        style.dim(&format!("{n:>7}")),
+        style.dim(&cell(samples[0])),
+        style.bold(&cell(median)),
+        cell(Duration::from_secs_f64(mean)),
+        style.dim(&cell(samples[n - 1])),
+        style.dim(&cell(Duration::from_secs_f64(variance.sqrt()))),
+    );
+    value
 }
 
 pub struct Case {

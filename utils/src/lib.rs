@@ -8,7 +8,9 @@ pub mod grid;
 pub mod input;
 pub mod parse;
 
-pub use day::{check_examples, example_cases, example_input, report, timed, Cli};
+pub use day::{
+    bench, bench_header, check_examples, example_cases, example_input, report, timed, Cli,
+};
 pub use grid::{Grid, Point, DIRS4, DIRS8};
 pub use input::*;
 pub use itertools::{iproduct, Itertools};

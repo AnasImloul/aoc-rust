@@ -30,6 +30,8 @@ aoc new 5 -y 2025
 aoc next 5         # after solving part 1: add part2 to main.rs
 aoc run 5 1 --example   # part 1 on the first case of examples.toml that has a part 1 answer
 aoc run 5 2             # part 2 on input.txt (release build)
+aoc bench 5             # run both parts repeatedly (about 1s each), print min/median/mean/max/stddev
+aoc bench 5 2 -n 200    # exactly 200 timed runs of part 2
 aoc test 5
 aoc fetch 5 --force     # download the input again
 ```
