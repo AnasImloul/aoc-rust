@@ -11,10 +11,21 @@
 //! ```
 //!
 //! The binary runs both parts (or one: `-- 2`) on `input.txt`, or on the example with
-//! `--example`. `cargo test` checks every part against `example*.txt` using the
-//! expected values in the matching `example*.answers` (lines like `part1: 16`).
+//! `--example`. `cargo test` checks every part against the cases of `data/examples.toml`:
+//!
+//! ```toml
+//! [[case]]
+//! input = '''
+//! 1 2 3
+//! '''
+//! part1 = 6
+//! part2 = "multi-line answers work too"
+//! ```
+//!
+//! A part is checked against every case that has a non-empty answer for it.
 
 use crate::{data_dir, force_example, use_example};
+use serde::Deserialize;
 use std::{collections::BTreeMap, fmt::Display, fs, path::Path, time::Instant};
 
 #[macro_export]
@@ -113,85 +124,64 @@ impl Case {
     }
 }
 
-/// `part2:` at the start of a line, with an optional first line of the answer after it.
-fn answer_header(line: &str) -> Option<(u8, &str)> {
-    let (key, rest) = line.split_once(':')?;
-    Some((key.strip_prefix("part")?.parse().ok()?, rest))
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Answer {
+    Number(i64),
+    Text(String),
 }
 
-/// Parses `part1: 16` lines. An answer continues over the following lines until the
-/// next `partN:` header, so multi-line answers (letter grids) can be written as is.
-fn parse_answers(text: &str) -> BTreeMap<u8, String> {
-    let mut answers: BTreeMap<u8, Vec<&str>> = BTreeMap::new();
-    let mut current = None;
-    for line in text.lines() {
-        if let Some((part, rest)) = answer_header(line) {
-            current = Some(part);
-            let lines = answers.entry(part).or_default();
-            if !rest.trim().is_empty() {
-                lines.push(rest.trim());
-            }
-        } else if let Some(part) = current {
-            answers.entry(part).or_default().push(line);
-        }
-    }
-    answers
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCase {
+    #[serde(default)]
+    input: String,
+    part1: Option<Answer>,
+    part2: Option<Answer>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExamplesFile {
+    #[serde(default)]
+    case: Vec<RawCase>,
+}
+
+fn parse_examples(text: &str) -> Result<Vec<Case>, toml::de::Error> {
+    let file: ExamplesFile = toml::from_str(text)?;
+    Ok(file
+        .case
         .into_iter()
-        .map(|(part, lines)| (part, lines.join("\n").trim_end().to_string()))
-        .collect()
-}
-
-/// Rows of `input<TAB>part<TAB>answer`, one single-line case each.
-fn parse_tsv(text: &str) -> Vec<Case> {
-    text.lines()
         .enumerate()
-        .filter_map(|(i, line)| {
-            let mut cols = line.split('\t');
-            let (input, part, answer) = (cols.next()?, cols.next()?, cols.next()?);
-            Some(Case {
-                name: format!("cases.tsv:{}", i + 1),
-                input: input.to_string(),
-                answers: BTreeMap::from([(part.trim().parse().ok()?, answer.trim().to_string())]),
-            })
+        .map(|(i, raw)| {
+            let answers = [(1, raw.part1), (2, raw.part2)]
+                .into_iter()
+                .filter_map(|(part, answer)| {
+                    let text = match answer? {
+                        Answer::Number(n) => n.to_string(),
+                        Answer::Text(t) => t.trim_end().to_string(),
+                    };
+                    (!text.trim().is_empty()).then_some((part, text))
+                })
+                .collect();
+            Case {
+                name: format!("case {}", i + 1),
+                input: raw.input.trim_end_matches(['\n', '\r']).to_string(),
+                answers,
+            }
         })
-        .collect()
+        .collect())
 }
 
-/// Every `example.txt`, `example2.txt`, ... in `dir` with its `.answers` file, in that order,
-/// then the rows of `cases.tsv`.
+/// The cases of `examples.toml` in `dir`, in file order.
 pub fn example_cases(dir: &Path) -> Vec<Case> {
-    let mut found: Vec<(u32, String)> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let stem = name.strip_suffix(".txt")?.to_string();
-            let n = match stem.strip_prefix("example")? {
-                "" => 1,
-                digits => digits.parse().ok()?,
-            };
-            Some((n, stem))
-        })
-        .collect();
-    found.sort();
-    let tsv = fs::read_to_string(dir.join("cases.tsv")).unwrap_or_default();
-    found
-        .into_iter()
-        .map(|(_, stem)| Case {
-            input: fs::read_to_string(dir.join(format!("{stem}.txt")))
-                .map(|s| s.trim_end_matches(['\n', '\r']).to_string())
-                .unwrap_or_default(),
-            answers: fs::read_to_string(dir.join(format!("{stem}.answers")))
-                .map(|s| parse_answers(&s))
-                .unwrap_or_default(),
-            name: stem,
-        })
-        .chain(parse_tsv(&tsv))
-        .collect()
+    let path = dir.join("examples.toml");
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("could not read {}: {e}", path.display()));
+    parse_examples(&text).unwrap_or_else(|e| panic!("invalid {}:\n{e}", path.display()))
 }
 
-/// The example to run a part on: the first one that has an answer for it, else `example.txt`.
+/// The example to run a part on: the first one that has an answer for it, else the first case.
 pub fn example_input(part: u8) -> String {
     let cases = example_cases(&data_dir());
     cases
@@ -199,7 +189,7 @@ pub fn example_input(part: u8) -> String {
         .find(|c| c.answer(part).is_some())
         .or_else(|| cases.first())
         .map(|c| c.input.clone())
-        .unwrap_or_else(|| panic!("no example.txt in {}", data_dir().display()))
+        .unwrap_or_else(|| panic!("no [[case]] in {}/examples.toml", data_dir().display()))
 }
 
 /// Test body: every example with an answer for `part` must produce it.
@@ -228,39 +218,22 @@ mod tests {
 
     #[test]
     fn reads_cases_and_answers() {
-        let dir = std::env::temp_dir().join(format!("aoc-utils-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("example.txt"), "a\n").unwrap();
-        fs::write(dir.join("example.answers"), "part1: 3\n\npart2:  7 \n").unwrap();
-        fs::write(dir.join("example2.txt"), "b\n").unwrap();
-        fs::write(dir.join("notes.txt"), "x").unwrap();
-
-        let cases = example_cases(&dir);
-        fs::remove_dir_all(&dir).unwrap();
-
+        let cases = parse_examples(
+            "[[case]]\ninput = '''\na\nb\n'''\npart1 = 3\npart2 = \" 7 \"\n\n\
+             [[case]]\ninput = 'b'\npart1 = \"\"\npart2 = '''\n##.\n .#\n'''\n",
+        )
+        .unwrap();
         assert_eq!(cases.len(), 2);
-        assert_eq!(
-            (cases[0].name.as_str(), cases[0].input.as_str()),
-            ("example", "a")
-        );
+        assert_eq!(cases[0].input, "a\nb");
         assert_eq!(cases[0].answer(1), Some("3"));
-        assert_eq!(cases[0].answer(2), Some("7"));
-        assert_eq!(cases[1].name, "example2");
+        assert_eq!(cases[0].answer(2), Some(" 7"));
+        assert_eq!(cases[1].name, "case 2");
         assert_eq!(cases[1].answer(1), None);
+        assert_eq!(cases[1].answer(2), Some("##.\n .#"));
     }
 
     #[test]
-    fn multi_line_answers_and_tsv_rows() {
-        let answers = parse_answers("part1: 13\npart2:\n##.\n .#\n\n");
-        assert_eq!(answers[&1], "13");
-        assert_eq!(answers[&2], "##.\n .#");
-
-        let rows = parse_tsv("roygbv\t1\t11\nvbgyor\t2\t30\nbroken\n");
-        assert_eq!(rows.len(), 2);
-        assert_eq!(
-            (rows[1].input.as_str(), rows[1].answer(2)),
-            ("vbgyor", Some("30"))
-        );
-        assert_eq!(rows[0].answer(2), None);
+    fn rejects_unknown_keys() {
+        assert!(parse_examples("[[case]]\ninput = 'a'\npart3 = 1\n").is_err());
     }
 }

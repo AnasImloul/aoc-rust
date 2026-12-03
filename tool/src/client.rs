@@ -90,11 +90,4 @@ impl Client {
             d.year, d.day
         ))
     }
-
-    pub fn puzzle_page(&self, d: &Day) -> Result<String> {
-        self.get(&format!(
-            "https://adventofcode.com/{}/day/{}",
-            d.year, d.day
-        ))
-    }
 }

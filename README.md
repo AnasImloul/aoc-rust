@@ -5,7 +5,7 @@ aoc-rust/
 ├── Cargo.toml        workspace (day crates are picked up by the `20*/*` glob)
 ├── tool/             the `aoc` CLI
 ├── utils/            input readers, parsers, Grid/Point, timing
-└── 2026/day01/       generated: Cargo.toml, src/main.rs, data/ (example*.txt/.answers, input.txt, puzzle.md)
+└── 2026/day01/       generated: Cargo.toml, src/main.rs, data/ (examples.toml, input.txt)
 ```
 
 ## Setup
@@ -27,11 +27,11 @@ Keep the session cookie out of the repo; it is a login credential.
 aoc new            # today's puzzle (December only; unlock time is midnight US Eastern)
 aoc new 5          # day 5 of the current year
 aoc new 5 -y 2025
-aoc next 5         # after submitting part 1: refresh puzzle.md, add part2 to main.rs
-aoc run 5 1 --example   # part 1 on example.txt
+aoc next 5         # after solving part 1: add part2 to main.rs
+aoc run 5 1 --example   # part 1 on the first case of examples.toml that has a part 1 answer
 aoc run 5 2             # part 2 on input.txt (release build)
 aoc test 5
-aoc fetch 5 --puzzle --force   # refresh puzzle.md only
+aoc fetch 5 --force     # download the input again
 ```
 
 Existing files are never overwritten. Inputs are cached; nothing is downloaded twice unless you pass `--force`.
@@ -52,14 +52,22 @@ fn part2(nums: &[i64]) -> i64 { ... }
 
 `parse` runs once and each part receives its result. `day!` generates `main` (timing each step) and the example tests.
 
-Everything but the code lives in the day's `data/` folder. Examples: `data/example.txt` holds the input and `example.answers` the expected
-values (`part1: 16`). Extra cases are `data/example2.txt` + `data/example2.answers`, and so on; every part is
-checked against every case that has an answer for it.
-Answers can span several lines (everything up to the next `partN:` line). Many tiny single-line
-examples go in `data/cases.tsv`, one `input<TAB>part<TAB>answer` row each. While examples run
-(`--example` or `cargo test`), `use_example()` is true, so a part can use smaller parameters than
-the real input needs. `aoc new` / `aoc next` fill these in when the
-parser is confident.
+Everything but the code lives in the day's `data/` folder. Read the puzzle on the site and copy each example into
+`data/examples.toml` by hand (`aoc new` creates it with an empty template):
+
+```toml
+[[case]]
+input = '''
+1 2 3
+'''
+part1 = 6
+part2 = "answers can be strings, or multi-line with ''' too"
+```
+
+Every part is checked against every case that has a non-empty answer for it, so a case can cover one part only;
+add more `[[case]]` blocks for other examples. `aoc run N --example` runs a part on the first case with an answer for it.
+While examples run (`--example` or `cargo test`), `use_example()` is true, so a part can use smaller parameters than
+the real input needs.
 
 Without the tool: `cargo run -p y2026-day01 -- [part] [--example]`, `cargo test -p y2026-day01`.
 

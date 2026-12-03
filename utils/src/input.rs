@@ -2,8 +2,8 @@
 //!
 //! Files live in the day's `data/` folder; the day directory comes from `AOC_DAY_DIR` (set by `aoc run`), else from
 //! `CARGO_MANIFEST_DIR` (set by `cargo run`), else the current directory.
-//! Pass `--example` / `-e` (or set `AOC_EXAMPLE=1`) to read `example.txt`
-//! instead of `input.txt`.
+//! `--example` / `-e` (or `AOC_EXAMPLE=1`) switches `use_example()` on; `day!` then runs on the
+//! cases of `examples.toml` instead of `input.txt`.
 
 use crate::parse;
 use std::{

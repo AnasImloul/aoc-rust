@@ -1,5 +1,4 @@
 mod client;
-mod html;
 mod paths;
 mod scaffold;
 
@@ -26,30 +25,18 @@ enum Cmd {
         /// Only create files; do not touch the network
         #[arg(long)]
         no_fetch: bool,
-        /// Choose the example input interactively when it can't be found with confidence
-        #[arg(long)]
-        pick: bool,
     },
-    /// Unlock part 2: refresh the puzzle text and scaffold part2.rs (default: today)
+    /// Scaffold part 2 after solving part 1 (default: today)
     Next {
         day: Option<u8>,
         #[arg(short, long)]
         year: Option<i32>,
-        /// Choose the example input interactively when it can't be found with confidence
-        #[arg(long)]
-        pick: bool,
     },
-    /// Download input and/or puzzle text (skipped if already cached)
+    /// Download the puzzle input (skipped if already cached)
     Fetch {
         day: Option<u8>,
         #[arg(short, long)]
         year: Option<i32>,
-        /// Only the puzzle input
-        #[arg(long)]
-        input: bool,
-        /// Only the puzzle description
-        #[arg(long)]
-        puzzle: bool,
         /// Download again even if cached
         #[arg(long)]
         force: bool,
@@ -60,7 +47,7 @@ enum Cmd {
         part: Option<u8>,
         #[arg(short, long)]
         year: Option<i32>,
-        /// Use example.txt instead of input.txt
+        /// Use the first case of examples.toml instead of input.txt
         #[arg(short, long)]
         example: bool,
         /// Build in debug mode (default is release)
@@ -89,16 +76,14 @@ fn real_main() -> Result<()> {
             day,
             year,
             no_fetch,
-            pick,
         } => {
             let d = resolve(day, year)?;
             let root = find_root()?;
             println!("Scaffolding {} day {}", d.year, d.day);
             scaffold::create_day(&root, &d)?;
             if !no_fetch {
-                match fetch(&root, &d, true, true, false) {
-                    Ok(Some(page)) => offer_example(&root, &d, 1, &page, pick)?,
-                    Ok(None) => {}
+                match fetch(&root, &d, false) {
+                    Ok(()) => {}
                     Err(e) => {
                         eprintln!("warning: files were created, but the download failed: {e:#}");
                         eprintln!(
@@ -117,14 +102,12 @@ fn real_main() -> Result<()> {
         Cmd::Fetch {
             day,
             year,
-            input,
-            puzzle,
             force,
         } => {
             let d = resolve(day, year)?;
-            fetch(&find_root()?, &d, input, puzzle, force).map(|_| ())
+            fetch(&find_root()?, &d, force)
         }
-        Cmd::Next { day, year, pick } => {
+        Cmd::Next { day, year } => {
             let d = resolve(day, year)?;
             let root = find_root()?;
             if !d.dir(&root).join("Cargo.toml").is_file() {
@@ -134,12 +117,7 @@ fn real_main() -> Result<()> {
                     d.day
                 );
             }
-            let page = fetch(&root, &d, false, true, true)?.context("no puzzle page downloaded")?;
-            if html::part_count(&page) < 2 {
-                bail!("part 2 is not unlocked yet; submit your part 1 answer on the site first");
-            }
             scaffold::create_part2(&root, &d)?;
-            offer_example(&root, &d, 2, &page, pick)?;
             println!(
                 "Ready. Try: aoc run {} 2 --example --year {}",
                 d.day, d.year
@@ -210,126 +188,17 @@ fn is_nonempty(path: &Path) -> bool {
     fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false)
 }
 
-/// Downloads input and/or puzzle text. Cached files are never re-downloaded
-/// unless `force` is set, and the network is not touched if nothing is needed.
-fn fetch(root: &Path, d: &Day, input: bool, puzzle: bool, force: bool) -> Result<Option<String>> {
-    let (input, puzzle) = if !input && !puzzle {
-        (true, true)
-    } else {
-        (input, puzzle)
-    };
-    let dir = d.dir(root);
-    fs::create_dir_all(&dir)?;
-    let data = dir.join("data");
+/// Downloads the puzzle input. A cached file is not downloaded again unless `force` is set.
+fn fetch(root: &Path, d: &Day, force: bool) -> Result<()> {
+    let data = d.dir(root).join("data");
     fs::create_dir_all(&data)?;
     let input_path = data.join("input.txt");
-    let puzzle_path = data.join("puzzle.md");
-
-    let need_input = input && (force || !is_nonempty(&input_path));
-    let need_puzzle = puzzle && (force || !puzzle_path.exists());
-    if input && !need_input {
+    if !force && is_nonempty(&input_path) {
         println!("  input.txt cached, skipping (--force to re-download)");
-    }
-    if puzzle && !need_puzzle {
-        println!("  puzzle.md cached, skipping (--force to re-download)");
-    }
-    if !need_input && !need_puzzle {
-        return Ok(None);
-    }
-
-    let client = Client::new()?;
-    let mut fetched = None;
-    if need_input {
-        let text = client.input(d)?;
-        fs::write(&input_path, text)?;
-        println!("  saved input.txt");
-    }
-    if need_puzzle {
-        let page = client.puzzle_page(d)?;
-        let (md, parts) = html::articles_to_markdown(&page);
-        if parts == 0 {
-            bail!("no puzzle text found on the page (is your session cookie valid?)");
-        }
-        fs::write(&puzzle_path, md)?;
-        fs::write(data.join("page.html"), &page)?;
-        println!("  saved puzzle.md ({parts} part(s))");
-        if parts == 1 {
-            println!(
-                "  note: part 2 appears after you solve part 1; then run `aoc next {}`",
-                d.day
-            );
-        }
-        fetched = Some(page);
-    }
-    Ok(fetched)
-}
-
-/// Writes the example when the parser is confident; otherwise lists what it
-/// found (or, with `pick`, asks which one to use) and leaves the files alone.
-fn offer_example(root: &Path, d: &Day, part: u8, page: &str, pick: bool) -> Result<()> {
-    let mut cases = html::examples(page, part as usize);
-    if scaffold::fits_tsv(&cases) {
-        return scaffold::add_tsv_cases(root, d, part, &cases);
-    }
-    if !cases.is_empty() {
-        let rest = cases.split_off(1);
-        scaffold::apply_example(root, d, part, &cases[0])?;
-        return scaffold::add_extra_cases(root, d, part, &rest);
-    }
-    let candidates = html::candidates(page, part as usize);
-    if candidates.is_empty() {
-        eprintln!("  note: no example found for part {part}; fill in the example and test by hand");
         return Ok(());
     }
-    eprintln!("  note: no confident example for part {part}; candidates:");
-    for (i, c) in candidates.iter().enumerate() {
-        let first = c.input.lines().next().unwrap_or("");
-        let more = if c.input.trim().lines().count() > 1 {
-            " ..."
-        } else {
-            ""
-        };
-        let answer = c
-            .answer
-            .as_deref()
-            .map_or(String::new(), |a| format!("  ->  {a}"));
-        eprintln!("    {}) {:.60}{more}{answer}", i + 1, first);
-    }
-    if !pick {
-        eprintln!("  (run again with --pick to choose one)");
-        return Ok(());
-    }
-    let Some(choice) = prompt("  example number (enter to skip): ")?
-        .parse::<usize>()
-        .ok()
-        .and_then(|n| candidates.get(n.checked_sub(1)?))
-    else {
-        return Ok(());
-    };
-    let mut input = choice.input.clone();
-    if !input.ends_with('\n') {
-        input.push('\n');
-    }
-    let guess = choice.answer.clone().unwrap_or_default();
-    let typed = prompt(&format!("  expected answer [{guess}] (enter to accept): "))?;
-    let answer = Some(if typed.is_empty() { guess } else { typed }).filter(|a| !a.is_empty());
-    scaffold::apply_example(
-        root,
-        d,
-        part,
-        &html::Example {
-            input,
-            answer,
-            confident: true,
-        },
-    )
-}
-
-fn prompt(msg: &str) -> Result<String> {
-    use std::io::{BufRead, Write};
-    eprint!("{msg}");
-    std::io::stderr().flush()?;
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    Ok(line.trim().to_string())
+    let text = Client::new()?.input(d)?;
+    fs::write(&input_path, text)?;
+    println!("  saved input.txt");
+    Ok(())
 }

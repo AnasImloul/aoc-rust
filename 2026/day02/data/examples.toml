@@ -1,0 +1,47 @@
+[[case]]
+input = '''
+obbvb
+'''
+part1 = "16"
+
+[[case]]
+input = '''
+rybryb
+'''
+part2 = "32"
+
+[[case]]
+input = '''
+roygbv
+'''
+part1 = "11"
+
+[[case]]
+input = '''
+vbgyor
+'''
+part1 = "30"
+
+[[case]]
+input = '''
+vvvvvv
+'''
+part1 = "35"
+
+[[case]]
+input = '''
+vrvbvg
+'''
+part2 = "33"
+
+[[case]]
+input = '''
+groovyyoyo
+'''
+part2 = "55"
+
+[[case]]
+input = '''
+roygbvroygbvroygbv
+'''
+part2 = "103"
