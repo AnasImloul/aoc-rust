@@ -11,6 +11,7 @@ pub mod parse;
 pub use day::{check_examples, example_cases, example_input, report, timed, Cli};
 pub use grid::{Grid, Point, DIRS4, DIRS8};
 pub use input::*;
+pub use itertools::{iproduct, Itertools};
 
 /// Runs `f`, prints its answer to stdout and the elapsed time to stderr.
 pub fn run<T: std::fmt::Display>(f: impl FnOnce() -> T) {

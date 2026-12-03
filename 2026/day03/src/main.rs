@@ -34,35 +34,16 @@ fn part1(data: &[&[u8]]) -> usize {
     let n = data.len() as i32;
     let m = data[0].len() as i32;
 
-    let mut count = 0;
-    for row in 0..n {
-        for col in 0..m {
-            for size in 1..n {
-                if is_square(data, (row, col), (size, 0)) {
-                    count += 1;
-                }
-            }
-        }
-    }
-
-    count
+    iproduct!(0..n, 0..m, 1..n)
+        .filter(|&(row, col, size)| is_square(data, (row, col), (size, 0)))
+        .count()
 }
+
 fn part2(data: &[&[u8]]) -> usize {
     let n = data.len() as i32;
     let m = data[0].len() as i32;
 
-    let mut count = 0;
-    for row in 0..n {
-        for col in 0..m {
-            for dx in 1..n {
-                for dy in 0..m {
-                    if is_square(data, (row, col), (dx, dy)) {
-                        count += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    count
+    iproduct!(0..n, 0..m, 1..n, 0..m)
+        .filter(|&(row, col, dx, dy)| is_square(data, (row, col), (dx, dy)))
+        .count()
 }

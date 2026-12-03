@@ -2,3 +2,8 @@
 name = "utils"
 version = "0.1.0"
 edition.workspace = true
+
+[dependencies]
+itertools = "0.15.0"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"
