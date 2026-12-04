@@ -24,7 +24,7 @@ pub fn force_example() {
 
 pub fn use_example() -> bool {
     EXAMPLE_MODE.load(Ordering::Relaxed)
-        || env::var("AOC_EXAMPLE").map_or(false, |v| !v.is_empty() && v != "0")
+        || env::var("AOC_EXAMPLE").is_ok_and(|v| !v.is_empty() && v != "0")
         || env::args().skip(1).any(|a| a == "--example" || a == "-e")
 }
 
@@ -56,8 +56,7 @@ pub fn read_all() -> String {
             path.display()
         )
     });
-    text.trim_end_matches(|c| c == '\n' || c == '\r')
-        .to_string()
+    text.trim_end_matches(['\n', '\r']).to_string()
 }
 
 /// One `String` per line.

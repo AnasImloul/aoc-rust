@@ -26,15 +26,17 @@ fn is_repeatable(input: &[u8], length: usize) -> bool {
 
     true
 }
+
 fn minimum_printing_cost(input: &[u8]) -> usize {
-    (1..(input.len() + 1))
+    (1..=input.len())
         .find(|&length| is_repeatable(input, length))
-        .unwrap()
+        .expect("a full-length period always repeats")
 }
 
 fn part1(data: &[&[u8]]) -> usize {
     data.iter().map(|&line| minimum_printing_cost(line)).sum()
 }
+
 fn part2(data: &[&[u8]]) -> usize {
     minimum_printing_cost(&data.concat())
 }
