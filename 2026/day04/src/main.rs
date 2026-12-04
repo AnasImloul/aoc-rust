@@ -24,12 +24,9 @@ fn is_repeatable(input: &[u8], length: usize) -> bool {
     true
 }
 fn minimum_printing_cost(input: &[u8]) -> usize {
-    for length in 1..input.len() {
-        if is_repeatable(input, length) {
-            return length;
-        }
-    }
-    input.len()
+    (1..(input.len() + 1))
+        .find(|&length| is_repeatable(input, length))
+        .unwrap()
 }
 
 fn part1(data: &[&[u8]]) -> usize {
