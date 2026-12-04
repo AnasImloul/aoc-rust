@@ -56,6 +56,20 @@ pub fn create_day(root: &Path, d: &Day) -> Result<()> {
     Ok(())
 }
 
+/// Resolves the workspace so the new day crate is registered in Cargo.lock.
+pub fn sync_lockfile(root: &Path) {
+    let status = std::process::Command::new("cargo")
+        .args(["metadata", "--format-version", "1", "--offline"])
+        .current_dir(root)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match status {
+        Ok(s) if s.success() => println!("  updated Cargo.lock"),
+        _ => eprintln!("warning: could not update Cargo.lock; run `cargo metadata` manually"),
+    }
+}
+
 /// Adds `part2` to the day's `day!` call and appends a stub with part 1's signature.
 /// Does nothing if part 2 is already there.
 pub fn create_part2(root: &Path, d: &Day) -> Result<()> {

@@ -97,6 +97,7 @@ fn real_main() -> Result<()> {
             let root = find_root()?;
             println!("Scaffolding {} day {}", d.year, d.day);
             scaffold::create_day(&root, &d)?;
+            scaffold::sync_lockfile(&root);
             if !no_fetch {
                 match fetch(&root, &d, false) {
                     Ok(()) => {}
