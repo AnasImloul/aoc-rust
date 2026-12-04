@@ -5,8 +5,12 @@ mod scaffold;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use client::Client;
-use paths::{find_root, resolve, Day};
-use std::{fs, path::Path, process::Command};
+use paths::{current_year, discover, find_root, resolve, Day};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, ExitStatus},
+};
 
 #[derive(Parser)]
 #[command(name = "aoc", version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("AOC_GIT_HASH"), ")"), about = "Advent of Code scaffolding and runner")]
@@ -54,9 +58,10 @@ enum Cmd {
         #[arg(long)]
         debug: bool,
     },
-    /// Run a day many times and report timing stats (min, median, mean, max, stddev)
+    /// Run a day many times and report timing stats (min, median, mean, max, stddev).
+    /// Without a day, benchmarks every day of the year (default: current year).
     Bench {
-        day: u8,
+        day: Option<u8>,
         part: Option<u8>,
         #[arg(short, long)]
         year: Option<i32>,
@@ -69,6 +74,9 @@ enum Cmd {
         /// Build in debug mode (default is release)
         #[arg(long)]
         debug: bool,
+        /// Benchmark every day of every year
+        #[arg(long)]
+        all: bool,
     },
     /// Run the tests of a day (default: today), optionally of one part only
     Test {
@@ -151,12 +159,28 @@ fn real_main() -> Result<()> {
             example,
             iterations,
             debug,
+            all,
         } => {
             let mut args = vec!["--bench".to_string()];
             if let Some(n) = iterations {
                 args.push(format!("--iterations={n}"));
             }
-            launch(day, part, year, example, debug, &args)
+            match day {
+                Some(day) if !all => launch(day, part, year, example, debug, &args),
+                Some(_) => bail!("--all cannot be combined with a day"),
+                None if all && year.is_some() => bail!("--all cannot be combined with --year"),
+                None => bench_many(
+                    if all {
+                        None
+                    } else {
+                        Some(year.unwrap_or_else(current_year))
+                    },
+                    part,
+                    example,
+                    debug,
+                    &args,
+                ),
+            }
         }
         Cmd::Test { day, part, year } => {
             if let Some(part) = part {
@@ -178,21 +202,19 @@ fn real_main() -> Result<()> {
     }
 }
 
-/// Builds and runs the binary of a day, then exits with its status.
-fn launch(
-    day: u8,
+/// Builds and runs the binary of a day and returns its exit status.
+fn run_day(
+    d: &Day,
     part: Option<u8>,
-    year: Option<i32>,
     example: bool,
     debug: bool,
     extra_args: &[String],
-) -> Result<()> {
+) -> Result<ExitStatus> {
     if let Some(part) = part {
         if !(1..=2).contains(&part) {
             bail!("part must be 1 or 2, got {part}");
         }
     }
-    let d = resolve(Some(day), year)?;
     let root = find_root()?;
     let dir = d.dir(&root);
     if !dir.join("Cargo.toml").is_file() {
@@ -218,8 +240,68 @@ fn launch(
         cmd.arg("--example");
     }
     cmd.args(extra_args);
-    let status = cmd.status().context("failed to launch cargo")?;
+    cmd.status().context("failed to launch cargo")
+}
+
+/// Runs a single day, then exits with its status.
+fn launch(
+    day: u8,
+    part: Option<u8>,
+    year: Option<i32>,
+    example: bool,
+    debug: bool,
+    extra_args: &[String],
+) -> Result<()> {
+    let d = resolve(Some(day), year)?;
+    let status = run_day(&d, part, example, debug, extra_args)?;
     std::process::exit(status.code().unwrap_or(1));
+}
+
+/// Benchmarks every existing day of `year` (or of every year if `None`).
+/// Days without an input are skipped unless `example` is set; failures do not stop the run.
+fn bench_many(
+    year: Option<i32>,
+    part: Option<u8>,
+    example: bool,
+    debug: bool,
+    extra_args: &[String],
+) -> Result<()> {
+    let root = find_root()?;
+    let days = discover(&root, year)?;
+    if days.is_empty() {
+        match year {
+            Some(y) => bail!("no days found for {y}"),
+            None => bail!("no days found"),
+        }
+    }
+    let mut failed = Vec::new();
+    let mut skipped = Vec::new();
+    for d in days {
+        if !example && !is_nonempty(&d.dir(&root).join("data").join("input.txt")) {
+            skipped.push(d);
+            continue;
+        }
+        println!("== {} day {:02} ==", d.year, d.day);
+        match run_day(&d, part, example, debug, extra_args) {
+            Ok(s) if s.success() => {}
+            Ok(_) => failed.push(d),
+            Err(e) => {
+                eprintln!("error: {e:#}");
+                failed.push(d);
+            }
+        }
+        println!();
+    }
+    let label = |d: &Day| format!("{} day {:02}", d.year, d.day);
+    if !skipped.is_empty() {
+        let list: Vec<_> = skipped.iter().map(label).collect();
+        println!("Skipped (no input.txt): {}", list.join(", "));
+    }
+    if !failed.is_empty() {
+        let list: Vec<_> = failed.iter().map(label).collect();
+        bail!("failed: {}", list.join(", "));
+    }
+    Ok(())
 }
 
 fn is_nonempty(path: &Path) -> bool {

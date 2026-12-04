@@ -35,11 +35,51 @@ pub fn find_root() -> Result<PathBuf> {
     bail!("could not find the aoc workspace; run from inside it or set AOC_ROOT")
 }
 
+/// Puzzles unlock at midnight US Eastern (UTC-5 in December), wherever you are.
+fn now_eastern() -> chrono::DateTime<Utc> {
+    Utc::now() - Duration::hours(5)
+}
+
+pub fn current_year() -> i32 {
+    now_eastern().year()
+}
+
+/// Lists the existing day crates of one year, or of every year, sorted by year then day.
+pub fn discover(root: &Path, year: Option<i32>) -> Result<Vec<Day>> {
+    let years: Vec<i32> = match year {
+        Some(y) => vec![y],
+        None => {
+            let mut ys: Vec<i32> = std::fs::read_dir(root)?
+                .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+                .filter(|y| (2015..=2100).contains(y))
+                .collect();
+            ys.sort();
+            ys
+        }
+    };
+    let mut days = Vec::new();
+    for year in years {
+        let Ok(entries) = std::fs::read_dir(root.join(year.to_string())) else {
+            continue;
+        };
+        let mut found: Vec<u8> = entries
+            .filter_map(|e| {
+                let e = e.ok()?;
+                let day: u8 = e.file_name().to_str()?.strip_prefix("day")?.parse().ok()?;
+                let valid = (1..=25).contains(&day) && e.path().join("Cargo.toml").is_file();
+                valid.then_some(day)
+            })
+            .collect();
+        found.sort();
+        days.extend(found.into_iter().map(|day| Day { year, day }));
+    }
+    Ok(days)
+}
+
 /// Fills in a missing year/day from the clock and validates both, so they are
 /// always safe to use in file paths.
 pub fn resolve(day: Option<u8>, year: Option<i32>) -> Result<Day> {
-    // Puzzles unlock at midnight US Eastern (UTC-5 in December), wherever you are.
-    let now = Utc::now() - Duration::hours(5);
+    let now = now_eastern();
     let year = year.unwrap_or_else(|| now.year());
     let day = match day {
         Some(d) => d,
