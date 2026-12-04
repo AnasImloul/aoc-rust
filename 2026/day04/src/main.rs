@@ -7,6 +7,9 @@ fn parse(input: &str) -> Vec<&[u8]> {
 }
 
 fn is_repeatable(input: &[u8], length: usize) -> bool {
+    if length >= input.len() {
+        return true;
+    }
     for start in 0..length {
         let mut expected = b'?';
         for &byte in input[start..].iter().step_by(length) {
