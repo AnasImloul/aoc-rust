@@ -7,24 +7,14 @@ fn parse(input: &str) -> Vec<&[u8]> {
 }
 
 fn is_repeatable(input: &[u8], length: usize) -> bool {
-    if length >= input.len() {
-        return true;
-    }
-    for start in 0..length {
-        let mut expected = b'?';
-        for &byte in input[start..].iter().step_by(length) {
-            if byte == b'?' {
-                continue;
-            }
-            if expected == b'?' {
-                expected = byte;
-            } else if expected != byte {
-                return false;
-            }
-        }
-    }
-
-    true
+    length >= input.len()
+        || (0..length).all(|start| {
+            let mut bytes = input[start..]
+                .iter()
+                .step_by(length)
+                .filter(|&&b| b != b'?');
+            bytes.next().is_none_or(|first| bytes.all(|b| b == first))
+        })
 }
 
 fn minimum_printing_cost(input: &[u8]) -> usize {
