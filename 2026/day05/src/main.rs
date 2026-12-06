@@ -5,7 +5,6 @@ day!(parse, part1, part2);
 const LIMIT: i64 = 10_000;
 const SIZE: usize = LIMIT as usize;
 
-
 #[derive(Debug, Clone, PartialEq)]
 enum Operation {
     Append(i64),
