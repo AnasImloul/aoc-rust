@@ -1,44 +1,65 @@
-use std::collections::HashMap;
+pub type Node = usize;
 
-pub type Node = i32;
-pub type Graph = HashMap<Node, Vec<Node>>;
+const MAX_DEGREE: usize = 4;
+const CORNER_DEGREE: usize = 2;
 
-pub const CORNER_DEGREE: usize = 2;
-
-pub fn parse(input: &str) -> Graph {
-    build_graph(&parse_connections(input))
+fn parse_line(line: &str) -> impl Iterator<Item = (Node, Node)> + '_ {
+    let mut ids = line.split(['-', ',']).map(|id| id.parse::<Node>().unwrap());
+    let from = ids.next().unwrap();
+    ids.map(move |to| (from, to))
 }
 
-fn parse_connections(input: &str) -> Vec<(Node, Vec<Node>)> {
-    input
-        .lines()
-        .map(|line| {
-            let (node, neighbors) = line.split_once('-').unwrap();
-            (
-                node.parse().unwrap(),
-                neighbors.split(',').map(|n| n.parse().unwrap()).collect(),
-            )
-        })
-        .collect()
+pub struct Graph {
+    neighbors: Vec<[Node; MAX_DEGREE]>,
+    degrees: Vec<usize>,
 }
 
-fn build_graph(connections: &[(Node, Vec<Node>)]) -> Graph {
-    connections
-        .iter()
-        .flat_map(|(node, neighbors)| {
-            neighbors
-                .iter()
-                .flat_map(move |&neighbor| [(*node, neighbor), (neighbor, *node)])
-        })
-        .fold(Graph::new(), |mut graph, (from, to)| {
-            graph.entry(from).or_default().push(to);
-            graph
-        })
-}
+impl Graph {
+    pub fn parse(input: &str) -> Graph {
+        let edges: Vec<(Node, Node)> = input.lines().flat_map(parse_line).collect();
+        let capacity = edges.iter().map(|&(a, b)| a.max(b)).max().unwrap() + 1;
 
-pub fn corners(graph: &Graph) -> impl Iterator<Item = Node> + '_ {
-    graph
-        .iter()
-        .filter(|(_, neighbors)| neighbors.len() == CORNER_DEGREE)
-        .map(|(&node, _)| node)
+        edges
+            .iter()
+            .fold(Graph::with_capacity(capacity), |mut graph, &(a, b)| {
+                graph.connect(a, b);
+                graph.connect(b, a);
+                graph
+            })
+    }
+
+    fn with_capacity(capacity: usize) -> Graph {
+        Graph {
+            neighbors: vec![[0; MAX_DEGREE]; capacity],
+            degrees: vec![0; capacity],
+        }
+    }
+
+    fn connect(&mut self, from: Node, to: Node) {
+        self.neighbors[from][self.degrees[from]] = to;
+        self.degrees[from] += 1;
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.degrees.len()
+    }
+
+    pub fn node_count(&self) -> usize {
+        self.degrees.iter().filter(|&&degree| degree > 0).count()
+    }
+
+    pub fn neighbors(&self, node: Node) -> &[Node] {
+        &self.neighbors[node][..self.degrees[node]]
+    }
+
+    pub fn degree(&self, node: Node) -> usize {
+        self.degrees[node]
+    }
+
+    pub fn any_corner(&self) -> Node {
+        self.degrees
+            .iter()
+            .position(|&degree| degree == CORNER_DEGREE)
+            .expect("graph has no corners")
+    }
 }
