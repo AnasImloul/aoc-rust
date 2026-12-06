@@ -1972,6 +1972,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "y2026-day06"
+version = "0.1.0"
+dependencies = [
+ "utils",
+]
+
+[[package]]
 name = "yoke"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
