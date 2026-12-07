@@ -1,52 +1,73 @@
-use std::collections::{BinaryHeap, HashMap};
 use utils::*;
 
 day!(parse, part1, part2);
 
-#[derive(Clone, Copy)]
-enum Frequency {
-    Most,
-    Least,
+const PICKED: usize = 3;
+/// Values must lie in 0..VALUES.
+const VALUES: usize = 1000;
+/// No value may occur more than MAX_COUNT times.
+const MAX_COUNT: usize = 255;
+
+type Pair = (usize, u32);
+
+/// (value, count) pairs ordered from least to most frequent, then by value.
+/// Only the first `len` slots are in use.
+struct Frequencies {
+    pairs: [Pair; VALUES],
+    len: usize,
 }
 
-fn parse(input: &str) -> Vec<i64> {
-    parse::parsed(input)
+impl Frequencies {
+    fn sorted(&self) -> &[Pair] {
+        &self.pairs[..self.len]
+    }
 }
 
-fn part1(nums: &[i64]) -> i64 {
-    product_by_frequency(nums, 3, Frequency::Most)
+fn parse(input: &str) -> Frequencies {
+    sort_by_frequency(&count_values(input))
 }
 
-fn part2(nums: &[i64]) -> i64 {
-    product_by_frequency(nums, 3, Frequency::Least)
+/// Counting sort on the values: counts[v] is how often v occurs.
+fn count_values(input: &str) -> [u32; VALUES] {
+    let mut counts = [0u32; VALUES];
+    for line in input.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let value: usize = line.parse().unwrap_or_else(|e| panic!("bad number {line:?}: {e}"));
+        assert!(value < VALUES, "{value} is outside 0..{VALUES}");
+        counts[value] += 1;
+        assert!(counts[value] as usize <= MAX_COUNT, "{value} occurs more than {MAX_COUNT} times");
+    }
+    counts
 }
 
-fn build_counter(nums: &[i64]) -> HashMap<i64, u32> {
-    let mut counter = HashMap::new();
-    nums.iter()
-        .for_each(|n| *counter.entry(*n).or_insert(0) += 1);
-    counter
+/// Stable counting sort on the counts, so equal counts stay in value order.
+fn sort_by_frequency(counts: &[u32; VALUES]) -> Frequencies {
+    // next_slot[c]: where the next pair with count c goes.
+    let mut next_slot = [0usize; MAX_COUNT + 2];
+    for &count in counts.iter().filter(|&&c| c > 0) {
+        next_slot[count as usize + 1] += 1;
+    }
+    for c in 1..next_slot.len() {
+        next_slot[c] += next_slot[c - 1];
+    }
+
+    let mut pairs = [(0, 0); VALUES];
+    for (value, &count) in counts.iter().enumerate().filter(|&(_, &c)| c > 0) {
+        let slot = &mut next_slot[count as usize];
+        pairs[*slot] = (value, count);
+        *slot += 1;
+    }
+    Frequencies { pairs, len: next_slot[MAX_COUNT + 1] }
 }
 
-fn pick_by_frequency(counter: &HashMap<i64, u32>, k: usize, which: Frequency) -> Vec<i64> {
-    let key = |count: u32| match which {
-        Frequency::Most => -i64::from(count),
-        Frequency::Least => i64::from(count),
-    };
-
-    let mut heap = BinaryHeap::new();
-    counter.iter().for_each(|(&n, &count)| {
-        heap.push((key(count), n));
-        if heap.len() > k {
-            heap.pop();
-        }
-    });
-
-    heap.into_iter().map(|(_, n)| n).collect()
+fn product(pairs: &[Pair]) -> i64 {
+    pairs.iter().map(|&(value, _)| value as i64).product()
 }
 
-fn product_by_frequency(nums: &[i64], k: usize, which: Frequency) -> i64 {
-    pick_by_frequency(&build_counter(nums), k, which)
-        .into_iter()
-        .product()
+fn part1(frequencies: &Frequencies) -> i64 {
+    let sorted = frequencies.sorted();
+    product(&sorted[sorted.len() - PICKED..])
+}
+
+fn part2(frequencies: &Frequencies) -> i64 {
+    product(&frequencies.sorted()[..PICKED])
 }
