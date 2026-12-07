@@ -14,8 +14,10 @@ fn parse(input: &str) -> System {
 }
 
 fn part1(system: &System) -> String {
-    system.solve("SHOVEL")
+    let (x, y) = system.solve("SHOVEL");
+    format!("{x},{y}")
 }
 fn part2(system: &System) -> String {
-    system.solve("X")
+    let (x, y) = system.solve("X");
+    format!("{x},{y}")
 }

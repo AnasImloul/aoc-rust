@@ -42,14 +42,14 @@ impl System {
         System { names, pivots }
     }
 
-    /// Position of `name` as "x,y", panicking if the equations don't pin it down.
-    pub fn solve(&self, name: &str) -> String {
+    /// Position of `name`, panicking if the equations don't pin it down.
+    pub fn solve(&self, name: &str) -> (i64, i64) {
         let target = self.names.iter().position(|n| n == name).unwrap_or_else(|| panic!("{name} not in input"));
         let row = self.pivots[target].as_ref().unwrap_or_else(|| panic!("{name} is not determined"));
         assert_eq!(row.coefs.len(), 1, "{name} depends on undetermined names");
         let (x, y) = row.rhs;
         assert!(x.d == 1 && y.d == 1, "{name} is not at integer coordinates");
-        format!("{},{}", x.n, y.n)
+        (x.n, y.n)
     }
 }
 
