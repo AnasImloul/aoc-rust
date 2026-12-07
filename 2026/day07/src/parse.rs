@@ -1,55 +1,31 @@
-use regex::{Captures, Regex};
-use std::sync::LazyLock;
-
-pub struct Equation {
-    pub terms: Vec<(String, i128)>,
-    pub rhs: (i128, i128),
+pub struct Equation<'a> {
+    pub terms: Vec<(&'a str, i64)>,
+    pub rhs: (i64, i64),
 }
 
-static ABSOLUTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?P<name>\w+) is at (?P<x>[+-]?\d+),(?P<y>[+-]?\d+)$").unwrap()
-});
-static RELATIVE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?P<name>\w+) is (?P<x>[+-]?\d+),(?P<y>[+-]?\d+) from (?P<reference>\w+)$")
-        .unwrap()
-});
-static BETWEEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?P<name>\w+) is between (?P<first>\w+) and (?P<second>\w+)$").unwrap()
-});
-
-fn num(c: &Captures, key: &str) -> i128 {
-    c[key].parse().unwrap_or_else(|e| panic!("bad {key}: {e}"))
+fn coords(s: &str) -> (i64, i64) {
+    let (x, y) = s.split_once(',').unwrap_or_else(|| panic!("bad coordinates: {s:?}"));
+    let num = |t: &str| t.parse().unwrap_or_else(|e| panic!("bad number {t:?}: {e}"));
+    (num(x), num(y))
 }
 
-fn parse_line(s: &str) -> Equation {
-    let s = s.trim();
+fn parse_line(line: &str) -> Equation<'_> {
+    let words: Vec<&str> = line.split_whitespace().collect();
 
-    if let Some(c) = ABSOLUTE.captures(s) {
-        return Equation {
-            terms: vec![(c["name"].to_string(), 1)],
-            rhs: (num(&c, "x"), num(&c, "y")),
-        };
-    }
-    if let Some(c) = RELATIVE.captures(s) {
-        return Equation {
-            terms: vec![(c["name"].to_string(), 1), (c["reference"].to_string(), -1)],
-            rhs: (num(&c, "x"), num(&c, "y")),
-        };
-    }
-    if let Some(c) = BETWEEN.captures(s) {
+    match words[..] {
+        [name, "is", "at", pos] => Equation { terms: vec![(name, 1)], rhs: coords(pos) },
+        [name, "is", offset, "from", reference] => {
+            Equation { terms: vec![(name, 1), (reference, -1)], rhs: coords(offset) }
+        }
         // 2 * name - first - second = 0
-        return Equation {
-            terms: vec![
-                (c["name"].to_string(), 2),
-                (c["first"].to_string(), -1),
-                (c["second"].to_string(), -1),
-            ],
+        [name, "is", "between", first, "and", second] => Equation {
+            terms: vec![(name, 2), (first, -1), (second, -1)],
             rhs: (0, 0),
-        };
+        },
+        _ => panic!("unrecognized instruction: {line:?}"),
     }
-    panic!("unrecognized instruction: {s:?}");
 }
 
-pub fn parse(input: &str) -> Vec<Equation> {
+pub fn parse_equations(input: &str) -> Vec<Equation<'_>> {
     input.lines().filter(|l| !l.trim().is_empty()).map(parse_line).collect()
 }

@@ -2,24 +2,27 @@ use std::ops::{Div, Mul, Sub};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Frac {
-    pub n: i128,
-    pub d: i128,
+    pub n: i64,
+    pub d: i64,
 }
 
-fn gcd(a: i128, b: i128) -> i128 {
+fn gcd(a: i64, b: i64) -> i64 {
     if b == 0 { a.abs() } else { gcd(b, a % b) }
 }
 
 impl Frac {
     pub const ZERO: Frac = Frac { n: 0, d: 1 };
 
-    pub fn new(n: i128, d: i128) -> Frac {
+    pub fn new(n: i64, d: i64) -> Frac {
+        if d == 1 {
+            return Frac { n, d };
+        }
         let g = gcd(n, d).max(1);
         let sign = d.signum();
         Frac { n: sign * n / g, d: sign * d / g }
     }
 
-    pub fn int(n: i128) -> Frac {
+    pub fn int(n: i64) -> Frac {
         Frac { n, d: 1 }
     }
 
@@ -41,6 +44,9 @@ impl Mul for Frac {
 impl Div for Frac {
     type Output = Frac;
     fn div(self, o: Frac) -> Frac {
+        if o.n == 1 && o.d == 1 {
+            return self;
+        }
         self * Frac::new(o.d, o.n)
     }
 }
