@@ -66,12 +66,20 @@ pub fn reduce(rows: impl IntoIterator<Item = Row>, vars: usize) -> Vec<Option<Ro
     for mut row in rows {
         // Substitute the pivots we already know. Their rows are fully reduced,
         // so a single pass leaves no pivot variable behind.
-        while let Some((var, c)) = row.coefs.iter().copied().find(|&(v, _)| pivots[v].is_some()) {
+        while let Some((var, c)) = row
+            .coefs
+            .iter()
+            .copied()
+            .find(|&(v, _)| pivots[v].is_some())
+        {
             row.subtract_multiple(c, pivots[var].as_ref().unwrap());
         }
 
         let Some(&(pivot, lead)) = row.coefs.first() else {
-            assert!(row.rhs == (Frac::ZERO, Frac::ZERO), "inconsistent equations");
+            assert!(
+                row.rhs == (Frac::ZERO, Frac::ZERO),
+                "inconsistent equations"
+            );
             continue;
         };
         row.divide_by(lead);

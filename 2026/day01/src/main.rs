@@ -24,7 +24,9 @@ impl Frequencies {
 fn parse(input: &str) -> Frequencies {
     let mut counts = [0u32; VALUES];
     for line in input.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let value: usize = line.parse().unwrap_or_else(|e| panic!("bad number {line:?}: {e}"));
+        let value: usize = line
+            .parse()
+            .unwrap_or_else(|e| panic!("bad number {line:?}: {e}"));
         assert!(value < VALUES, "{value} is outside 0..{VALUES}");
         counts[value] += 1;
     }

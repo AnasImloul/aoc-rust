@@ -7,7 +7,11 @@ pub struct Frac {
 }
 
 fn gcd(a: i64, b: i64) -> i64 {
-    if b == 0 { a.abs() } else { gcd(b, a % b) }
+    if b == 0 {
+        a.abs()
+    } else {
+        gcd(b, a % b)
+    }
 }
 
 impl Frac {
@@ -19,7 +23,10 @@ impl Frac {
         }
         let g = gcd(n, d).max(1);
         let sign = d.signum();
-        Frac { n: sign * n / g, d: sign * d / g }
+        Frac {
+            n: sign * n / g,
+            d: sign * d / g,
+        }
     }
 
     pub fn int(n: i64) -> Frac {
@@ -37,7 +44,10 @@ impl Mul for Frac {
         if self.d == 1 && o.d == 1 {
             return Frac::int(self.n.checked_mul(o.n).expect("overflow"));
         }
-        Frac::new(self.n.checked_mul(o.n).expect("overflow"), self.d.checked_mul(o.d).expect("overflow"))
+        Frac::new(
+            self.n.checked_mul(o.n).expect("overflow"),
+            self.d.checked_mul(o.d).expect("overflow"),
+        )
     }
 }
 

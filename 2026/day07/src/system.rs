@@ -44,8 +44,14 @@ impl System {
 
     /// Position of `name`, panicking if the equations don't pin it down.
     pub fn solve(&self, name: &str) -> (i64, i64) {
-        let target = self.names.iter().position(|n| n == name).unwrap_or_else(|| panic!("{name} not in input"));
-        let row = self.pivots[target].as_ref().unwrap_or_else(|| panic!("{name} is not determined"));
+        let target = self
+            .names
+            .iter()
+            .position(|n| n == name)
+            .unwrap_or_else(|| panic!("{name} not in input"));
+        let row = self.pivots[target]
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name} is not determined"));
         assert_eq!(row.coefs.len(), 1, "{name} depends on undetermined names");
         let (x, y) = row.rhs;
         assert!(x.d == 1 && y.d == 1, "{name} is not at integer coordinates");
@@ -73,5 +79,8 @@ fn to_row(equation: &Equation, index: &Index) -> Row {
     }
     coefs.retain(|(_, c)| !c.is_zero());
     coefs.sort_by_key(|&(v, _)| v);
-    Row { coefs, rhs: (Frac::int(equation.rhs.0), Frac::int(equation.rhs.1)) }
+    Row {
+        coefs,
+        rhs: (Frac::int(equation.rhs.0), Frac::int(equation.rhs.1)),
+    }
 }
